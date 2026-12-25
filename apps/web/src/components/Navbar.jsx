@@ -9,8 +9,8 @@ export default function Navbar() {
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     close();
     navigate('/');
   };
@@ -39,6 +39,9 @@ export default function Navbar() {
             <>
               <NavLink to={homeDashboardFor(user)} onClick={close}>
                 Dashboard
+              </NavLink>
+              <NavLink to="/dashboard/profile" onClick={close}>
+                Profile
               </NavLink>
               <span className="nav-user">Hi, {user.name.split(' ')[0]}</span>
               <button className="btn btn-outline btn-sm" onClick={handleLogout}>

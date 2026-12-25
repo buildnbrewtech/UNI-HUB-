@@ -1,4 +1,5 @@
 export * from './constants/roles.js';
 export * from './constants/property.js';
+export * from './constants/preferences.js';
 export * from './validation/auth.js';
 export * from './validation/property.js';

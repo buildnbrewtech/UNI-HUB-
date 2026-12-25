@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PROPERTY_STATUS } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { sellerBasePathFor } from '../../lib/dashboard.js';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import StatusBadge from './StatusBadge.jsx';
@@ -87,7 +88,7 @@ export default function PropertyDetailPage() {
         <h3>Listed by</h3>
         <p>{property.owner?.name}</p>
         {isOwner && (
-          <Link to={`/dashboard/broker/properties/${property.id}/edit`} className="btn btn-sm">
+          <Link to={`${sellerBasePathFor(user)}/properties/${property.id}/edit`} className="btn btn-sm">
             Edit listing
           </Link>
         )}

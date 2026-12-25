@@ -1,2 +1,7 @@
-// Shared validators are reused here so web and API apply the same rules.
-export { validateRegister, validateLogin } from '@uniihub/shared';
+export {
+  validateLogin,
+  validateOtpSend,
+  validateOtpVerify,
+  validatePasswordReset,
+  validateRegister,
+} from '@uniihub/shared';

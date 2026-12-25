@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { PROPERTY_TYPES, LISTING_TYPES, validateProperty } from '@uniihub/shared';
+import { useAuth } from '../../app/AuthContext.jsx';
+import { sellerBasePathFor } from '../../lib/dashboard.js';
 import FormField from '../../components/FormField.jsx';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
@@ -43,6 +45,7 @@ export default function PropertyFormPage() {
   const { id } = useParams();
   const isEdit = Boolean(id);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(isEdit);
@@ -85,7 +88,7 @@ export default function PropertyFormPage() {
     try {
       if (isEdit) await propertyApi.update(id, payload);
       else await propertyApi.create(payload);
-      navigate('/dashboard/broker');
+      navigate(sellerBasePathFor(user));
     } catch (err) {
       if (err.details) setErrors(err.details);
       setServerError(err);

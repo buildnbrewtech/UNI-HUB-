@@ -11,12 +11,13 @@ import NotFoundPage from '../pages/public/NotFoundPage.jsx';
 import UnauthorizedPage from '../pages/public/UnauthorizedPage.jsx';
 import LoginPage from '../pages/auth/LoginPage.jsx';
 import RegisterPage from '../pages/auth/RegisterPage.jsx';
+import ForgotPasswordPage from '../pages/auth/ForgotPasswordPage.jsx';
+import ProfilePage from '../pages/account/ProfilePage.jsx';
 import UserDashboard from '../pages/user/UserDashboard.jsx';
 import BrokerDashboard from '../pages/broker/BrokerDashboard.jsx';
 import AdminDashboard from '../pages/admin/AdminDashboard.jsx';
 import { PropertyListPage, PropertyDetailPage, PropertyFormPage } from '../modules/property/index.js';
 
-// /dashboard -> the dashboard of the person's highest role
 function DashboardHome() {
   const { user } = useAuth();
   return <Navigate to={homeDashboardFor(user)} replace />;
@@ -31,20 +32,34 @@ export default function AppRoutes() {
         <Route path="properties/:id" element={<PropertyDetailPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
+        <Route path="forgot-password" element={<ForgotPasswordPage />} />
         <Route path="unauthorized" element={<UnauthorizedPage />} />
       </Route>
 
       <Route path="dashboard" element={<DashboardLayout />}>
         <Route element={<ProtectedRoute />}>
           <Route index element={<DashboardHome />} />
+          <Route path="profile" element={<ProfilePage />} />
         </Route>
 
         <Route element={<ProtectedRoute roles={[ROLES.USER]} />}>
           <Route path="user" element={<UserDashboard />} />
         </Route>
 
+        <Route element={<ProtectedRoute roles={[ROLES.OWNER]} />}>
+          <Route
+            path="owner"
+            element={<BrokerDashboard roleTitle="Owner" basePath="/dashboard/owner" />}
+          />
+          <Route path="owner/properties/new" element={<PropertyFormPage />} />
+          <Route path="owner/properties/:id/edit" element={<PropertyFormPage />} />
+        </Route>
+
         <Route element={<ProtectedRoute roles={[ROLES.BROKER]} />}>
-          <Route path="broker" element={<BrokerDashboard />} />
+          <Route
+            path="broker"
+            element={<BrokerDashboard roleTitle="Broker" basePath="/dashboard/broker" />}
+          />
           <Route path="broker/properties/new" element={<PropertyFormPage />} />
           <Route path="broker/properties/:id/edit" element={<PropertyFormPage />} />
         </Route>

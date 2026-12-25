@@ -10,7 +10,7 @@ export default function LoginPage() {
   const { user, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const [form, setForm] = useState({ email: '', password: '' });
+  const [form, setForm] = useState({ identifier: '', password: '' });
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
@@ -44,13 +44,14 @@ export default function LoginPage() {
       <ErrorMessage error={serverError} />
       <form onSubmit={onSubmit} noValidate>
         <FormField
-          label="Email"
-          name="email"
-          type="email"
-          autoComplete="email"
-          value={form.email}
+          label="Email or 10-digit mobile number"
+          name="identifier"
+          type="text"
+          autoComplete="username"
+          placeholder="you@example.com or 9876543210"
+          value={form.identifier}
           onChange={onChange}
-          error={errors.email}
+          error={errors.identifier}
         />
         <FormField
           label="Password"
@@ -61,6 +62,9 @@ export default function LoginPage() {
           onChange={onChange}
           error={errors.password}
         />
+        <div className="auth-forgot-row">
+          <Link to="/forgot-password">Forgot password?</Link>
+        </div>
         <button className="btn btn-block" disabled={submitting}>
           {submitting ? 'Logging in…' : 'Log in'}
         </button>

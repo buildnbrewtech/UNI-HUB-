@@ -1,0 +1,166 @@
+import { useEffect, useState } from 'react';
+import { normalizePhone } from '@uniihub/shared';
+import { useAuth } from '../app/AuthContext.jsx';
+import FormField from './FormField.jsx';
+import ErrorMessage from './ErrorMessage.jsx';
+
+/**
+ * Reusable mobile OTP verification box (registration, password reset, phone change).
+ * Calls onVerified({ phone, verificationToken }) once verified.
+ */
+export default function OtpVerifyBox({
+  purpose,
+  phone,
+  onPhoneChange,
+  verifiedPhone,
+  onVerified,
+  onResetVerification,
+  phoneError,
+  label = 'Mobile number (10 digits)',
+}) {
+  const { sendOtp, verifyOtp } = useAuth();
+  const [otp, setOtp] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [devOtp, setDevOtp] = useState('');
+  const [cooldown, setCooldown] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  useEffect(() => {
+    if (cooldown <= 0) return undefined;
+    const timer = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [cooldown]);
+
+  const isVerified = Boolean(verifiedPhone && normalizePhone(phone) === verifiedPhone);
+
+  const handleSend = async () => {
+    const clean = normalizePhone(phone);
+    if (!clean) {
+      setError('Enter a valid 10-digit Indian mobile number');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await sendOtp({ phone: clean, purpose });
+      onPhoneChange(clean);
+      setOtpSent(true);
+      setOtp('');
+      setDevOtp(res.devOtp || '');
+      setCooldown(30);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleVerify = async () => {
+    const clean = normalizePhone(phone);
+    if (!/^\d{6}$/.test(otp.trim())) {
+      setError('Enter the 6-digit OTP');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await verifyOtp({ phone: clean, purpose, otp: otp.trim() });
+      setDevOtp('');
+      onVerified({ phone: res.phone, verificationToken: res.verificationToken });
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleChangeNumber = () => {
+    setOtpSent(false);
+    setOtp('');
+    setDevOtp('');
+    setError(null);
+    onResetVerification?.();
+  };
+
+  if (isVerified) {
+    return (
+      <div className="field">
+        <label>{label}</label>
+        <div className="otp-verified-row">
+          <span className="badge badge-approved">Verified: +91 {verifiedPhone}</span>
+          <button type="button" className="btn btn-sm btn-outline" onClick={handleChangeNumber}>
+            Change
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="otp-box">
+      <div className="otp-row">
+        <FormField
+          label={label}
+          name="phone"
+          type="tel"
+          inputMode="numeric"
+          placeholder="9876543210"
+          value={phone}
+          disabled={otpSent && busy}
+          onChange={(e) => {
+            onPhoneChange(e.target.value);
+            if (otpSent) setOtpSent(false);
+          }}
+          error={phoneError}
+        />
+        <button
+          type="button"
+          className="btn btn-outline btn-sm otp-action-btn"
+          disabled={busy || cooldown > 0}
+          onClick={handleSend}
+        >
+          {cooldown > 0 ? `Resend (${cooldown}s)` : otpSent ? 'Resend OTP' : 'Send OTP'}
+        </button>
+      </div>
+
+      {devOtp && (
+        <div className="alert alert-info otp-dev-hint">
+          Dev mode OTP: <strong>{devOtp}</strong>{' '}
+          <button
+            type="button"
+            className="link-btn"
+            onClick={() => setOtp(devOtp)}
+          >
+            Fill OTP
+          </button>
+        </div>
+      )}
+
+      {otpSent && (
+        <div className="otp-row">
+          <FormField
+            label="Enter 6-digit OTP"
+            name="otp"
+            type="text"
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="123456"
+            value={otp}
+            onChange={(e) => setOtp(e.target.value)}
+          />
+          <button
+            type="button"
+            className="btn btn-sm otp-action-btn"
+            disabled={busy}
+            onClick={handleVerify}
+          >
+            {busy ? 'Verifying…' : 'Verify OTP'}
+          </button>
+        </div>
+      )}
+
+      <ErrorMessage error={error} />
+    </div>
+  );
+}

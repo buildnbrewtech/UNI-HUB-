@@ -13,6 +13,7 @@
     "dev:web": "npm run dev -w @uniihub/web",
     "start:api": "npm run start -w @uniihub/api",
     "build": "npm run build -w @uniihub/web",
+    "test": "npm run test -w @uniihub/api",
     "seed:admin": "npm run seed:admin -w @uniihub/api"
   },
   "devDependencies": {

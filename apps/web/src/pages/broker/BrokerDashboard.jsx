@@ -5,7 +5,7 @@ import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import { propertyApi, StatusBadge, formatPrice } from '../../modules/property/index.js';
 
-export default function BrokerDashboard() {
+export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/dashboard/broker' }) {
   const { user } = useAuth();
   const [items, setItems] = useState(null);
   const [error, setError] = useState(null);
@@ -18,10 +18,10 @@ export default function BrokerDashboard() {
     <>
       <div className="page-header">
         <div>
-          <h1>Broker dashboard</h1>
+          <h1>{roleTitle} dashboard</h1>
           <p className="text-muted">Hello {user.name}. New and edited listings need admin approval.</p>
         </div>
-        <Link to="/dashboard/broker/properties/new" className="btn">
+        <Link to={`${basePath}/properties/new`} className="btn">
           + Add property
         </Link>
       </div>
@@ -54,7 +54,7 @@ export default function BrokerDashboard() {
                     <StatusBadge status={p.status} />
                   </td>
                   <td>
-                    <Link to={`/dashboard/broker/properties/${p.id}/edit`} className="btn btn-sm btn-outline">
+                    <Link to={`${basePath}/properties/${p.id}/edit`} className="btn btn-sm btn-outline">
                       Edit
                     </Link>
                   </td>

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { ROLES } from '@uniihub/shared';
+import { ROLES, SELLER_ROLES } from '@uniihub/shared';
 import { requireAuth, optionalAuth } from '../../middleware/auth.js';
 import { requireRole } from '../../middleware/roles.js';
 import { validate } from '../../middleware/validate.js';
@@ -13,19 +13,19 @@ import {
 
 export const propertyRouter = Router();
 
-// Broker
-propertyRouter.get('/mine', requireAuth, requireRole(ROLES.BROKER), asyncHandler(c.listMine));
+// Seller (Owner or Broker)
+propertyRouter.get('/mine', requireAuth, requireRole(...SELLER_ROLES), asyncHandler(c.listMine));
 propertyRouter.post(
   '/',
   requireAuth,
-  requireRole(ROLES.BROKER),
+  requireRole(...SELLER_ROLES),
   validate(createPropertyRules),
   asyncHandler(c.create),
 );
 propertyRouter.patch(
   '/:id',
   requireAuth,
-  requireRole(ROLES.BROKER, ROLES.ADMIN),
+  requireRole(...SELLER_ROLES, ROLES.ADMIN),
   validate(updatePropertyRules),
   asyncHandler(c.update),
 );

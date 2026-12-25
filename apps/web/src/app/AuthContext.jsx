@@ -1,42 +1,59 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api } from '../lib/apiClient.js';
-import { tokenStorage } from '../lib/storage.js';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(Boolean(tokenStorage.get()));
+  const [loading, setLoading] = useState(true);
 
-  // Restore the session on page load.
+  // Restore session from httpOnly cookie on page load.
   useEffect(() => {
-    if (!tokenStorage.get()) return;
     api
       .get('/auth/me')
       .then((data) => setUser(data.user))
-      .catch(() => tokenStorage.clear())
+      .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
 
-  const handleAuth = useCallback(({ user: u, token }) => {
-    tokenStorage.set(token);
-    setUser(u);
-    return u;
+  const sendOtp = useCallback((payload) => api.post('/auth/otp/send', payload), []);
+  const verifyOtp = useCallback((payload) => api.post('/auth/otp/verify', payload), []);
+
+  const login = useCallback(async (credentials) => {
+    const data = await api.post('/auth/login', credentials);
+    setUser(data.user);
+    return data.user;
   }, []);
 
-  const login = useCallback(
-    async (credentials) => handleAuth(await api.post('/auth/login', credentials)),
-    [handleAuth],
+  const register = useCallback(async (input) => {
+    const data = await api.post('/auth/register', input);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const resetPassword = useCallback(
+    (payload) => api.post('/auth/password/reset', payload),
+    [],
   );
 
-  const register = useCallback(
-    async (input) => handleAuth(await api.post('/auth/register', input)),
-    [handleAuth],
-  );
+  const updateProfile = useCallback(async (input) => {
+    const data = await api.patch('/users/me', input);
+    setUser(data.user);
+    return data.user;
+  }, []);
 
-  const logout = useCallback(() => {
-    tokenStorage.clear();
-    setUser(null);
+  const updatePreferences = useCallback(async (input) => {
+    const data = await api.patch('/users/me/preferences', input);
+    setUser(data.user);
+    return data.user;
+  }, []);
+
+  const logout = useCallback(async () => {
+    try {
+      await api.post('/auth/logout', {});
+    } finally {
+      setUser(null);
+    }
   }, []);
 
   const hasRole = useCallback(
@@ -45,8 +62,32 @@ export function AuthProvider({ children }) {
   );
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout, hasRole }),
-    [user, loading, login, register, logout, hasRole],
+    () => ({
+      user,
+      loading,
+      sendOtp,
+      verifyOtp,
+      login,
+      register,
+      resetPassword,
+      updateProfile,
+      updatePreferences,
+      logout,
+      hasRole,
+    }),
+    [
+      user,
+      loading,
+      sendOtp,
+      verifyOtp,
+      login,
+      register,
+      resetPassword,
+      updateProfile,
+      updatePreferences,
+      logout,
+      hasRole,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,6 +1,42 @@
-import { tokenStorage } from './storage.js';
-
 const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const CSRF_COOKIE = 'uniihub_csrf';
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+// Clean up any legacy bearer token from the earlier scaffold.
+try {
+  localStorage.removeItem('uniihub_token');
+} catch {
+  // ignore private-mode storage errors
+}
+
+let cachedCsrfToken = '';
+
+function readCookie(name) {
+  if (typeof document === 'undefined') return '';
+  const match = document.cookie
+    .split(';')
+    .map((c) => c.trim())
+    .find((c) => c.startsWith(`${name}=`));
+  return match ? decodeURIComponent(match.slice(name.length + 1)) : '';
+}
+
+async function ensureCsrfToken() {
+  const fromCookie = readCookie(CSRF_COOKIE);
+  if (fromCookie) {
+    cachedCsrfToken = fromCookie;
+    return fromCookie;
+  }
+  if (cachedCsrfToken) return cachedCsrfToken;
+
+  const res = await fetch(new URL(`${BASE_URL}/auth/csrf`, window.location.origin), {
+    method: 'GET',
+    credentials: 'include',
+    headers: { Accept: 'application/json' },
+  });
+  const payload = await res.json().catch(() => null);
+  cachedCsrfToken = payload?.data?.csrfToken || readCookie(CSRF_COOKIE) || '';
+  return cachedCsrfToken;
+}
 
 export class ApiRequestError extends Error {
   constructor(status, message, details) {
@@ -11,10 +47,7 @@ export class ApiRequestError extends Error {
 }
 
 /**
- * Small fetch wrapper.
- * - Prefixes every path with /api/v1
- * - Sends the JWT if the user is logged in
- * - Returns `data` from { success, data } responses, throws ApiRequestError otherwise
+ * Fetch wrapper using httpOnly session cookies + double-submit CSRF token.
  */
 async function request(path, { method = 'GET', body, query } = {}) {
   const url = new URL(BASE_URL + path, window.location.origin);
@@ -26,13 +59,16 @@ async function request(path, { method = 'GET', body, query } = {}) {
 
   const headers = { Accept: 'application/json' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const token = tokenStorage.get();
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (!SAFE_METHODS.has(method)) {
+    const csrf = await ensureCsrfToken();
+    if (csrf) headers['X-CSRF-Token'] = csrf;
+  }
 
   let response;
   try {
     response = await fetch(url, {
       method,
+      credentials: 'include',
       headers,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
@@ -41,6 +77,13 @@ async function request(path, { method = 'GET', body, query } = {}) {
   }
 
   const payload = await response.json().catch(() => null);
+  if (payload?.data?.csrfToken) {
+    cachedCsrfToken = payload.data.csrfToken;
+  } else {
+    const latestCookie = readCookie(CSRF_COOKIE);
+    if (latestCookie) cachedCsrfToken = latestCookie;
+  }
+
   if (!response.ok || !payload?.success) {
     throw new ApiRequestError(
       response.status,

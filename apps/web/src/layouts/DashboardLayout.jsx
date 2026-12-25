@@ -5,14 +5,17 @@ import { useAuth } from '../app/AuthContext.jsx';
 
 const LINKS = [
   { to: '/dashboard/admin', label: 'Admin dashboard', role: ROLES.ADMIN },
-  { to: '/dashboard/broker', label: 'My listings', role: ROLES.BROKER },
-  { to: '/dashboard/broker/properties/new', label: 'Add property', role: ROLES.BROKER },
+  { to: '/dashboard/broker', label: 'Broker listings', role: ROLES.BROKER },
+  { to: '/dashboard/broker/properties/new', label: 'Add broker listing', role: ROLES.BROKER },
+  { to: '/dashboard/owner', label: 'Owner listings', role: ROLES.OWNER },
+  { to: '/dashboard/owner/properties/new', label: 'Add owner listing', role: ROLES.OWNER },
   { to: '/dashboard/user', label: 'My dashboard', role: ROLES.USER },
+  { to: '/dashboard/profile', label: 'Profile & preferences', role: null },
 ];
 
 export default function DashboardLayout() {
-  const { hasRole } = useAuth();
-  const links = LINKS.filter((l) => hasRole(l.role));
+  const { user, hasRole } = useAuth();
+  const links = LINKS.filter((l) => (l.role ? hasRole(l.role) : Boolean(user)));
 
   return (
     <div className="page">
