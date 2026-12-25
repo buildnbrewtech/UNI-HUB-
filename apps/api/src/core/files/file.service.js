@@ -1,6 +1,4 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import { MODERATION_STATUS, ROLES } from '@uniihub/shared';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -8,6 +6,7 @@ import { auditService } from '../audit/index.js';
 import { cloudinaryAdapter } from './cloudinary.adapter.js';
 import { FileAsset } from './file.model.js';
 import { validateUploadedFile } from './magicBytes.js';
+import { privateStorageAdapter } from './privateStorage.adapter.js';
 
 const isAdmin = (user) => Boolean(user?.roles?.includes(ROLES.ADMIN));
 const isUploader = (user, fileDoc) =>
@@ -40,10 +39,14 @@ export const filesService = {
     let remoteUrl = '';
 
     if (policy.visibility === 'private') {
-      await fs.mkdir(env.privateStorageDir, { recursive: true });
-      storageKey = `${category}-${crypto.randomUUID()}${ext}`;
-      await fs.writeFile(path.join(env.privateStorageDir, storageKey), file.buffer);
-      provider = 'private_local';
+      const uploaded = await privateStorageAdapter.upload({
+        buffer: file.buffer,
+        mimeType: detectedMime,
+        category,
+        ext,
+      });
+      provider = uploaded.provider;
+      storageKey = uploaded.storageKey;
     } else {
       const uploaded = await cloudinaryAdapter.upload({
         buffer: file.buffer,
@@ -185,10 +188,7 @@ export const filesService = {
       throw ApiError.forbidden('Invalid signed document link');
     }
 
-    const fullPath = path.join(env.privateStorageDir, path.basename(fileDoc.storageKey));
-    const buffer = await fs.readFile(fullPath).catch(() => {
-      throw ApiError.notFound('Private document file is missing');
-    });
+    const buffer = await privateStorageAdapter.readBuffer(fileDoc);
 
     return {
       buffer,

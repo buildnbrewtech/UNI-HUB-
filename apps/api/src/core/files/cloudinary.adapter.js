@@ -69,6 +69,9 @@ export const cloudinaryAdapter = {
 
   async readBuffer(fileDoc) {
     if (fileDoc.provider === 'cloudinary_staging') {
+      if (env.isProduction) {
+        throw new ApiError(500, 'Local disk media staging is disabled in production');
+      }
       const fullPath = path.join(env.cloudinaryStagingDir, path.basename(fileDoc.storageKey));
       return fs.readFile(fullPath);
     }

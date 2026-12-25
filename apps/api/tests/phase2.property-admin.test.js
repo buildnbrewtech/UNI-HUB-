@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -23,7 +24,9 @@ process.env.CLOUDINARY_STAGING_DIR = path.join(tmpRoot, 'cloudinary-staging');
 process.env.PRIVATE_LINK_TTL_SECONDS = '60';
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js');
+const { buildStorageConfig } = await import('../src/config/env.js');
 const { createApp } = await import('../src/app.js');
+const { privateStorageAdapter } = await import('../src/core/files/privateStorage.adapter.js');
 const { authService } = await import('../src/core/auth/auth.service.js');
 const { User } = await import('../src/core/users/user.model.js');
 const { Property } = await import('../src/modules/property/property.model.js');
@@ -744,5 +747,93 @@ describe('Phase 2 — Property, Files, Privacy Protection, User Features & Admin
     assert.ok(actions.includes('property.approved'));
     assert.ok(actions.includes('property.expired_sweep'));
     assert.ok(actions.includes('user.blocked'));
+  });
+
+  it('refuses production startup without Cloudinary & Private S3 and performs signed S3 PUT/GET round-trips', async () => {
+    // Missing credentials in production must refuse startup
+    assert.throws(
+      () => buildStorageConfig({ NODE_ENV: 'production' }),
+      /Production startup refused/,
+    );
+
+    // Partial credentials (Cloudinary without Private S3) must also refuse startup
+    assert.throws(
+      () =>
+        buildStorageConfig({
+          NODE_ENV: 'production',
+          CLOUDINARY_CLOUD_NAME: 'demo',
+          CLOUDINARY_API_KEY: 'key',
+          CLOUDINARY_API_SECRET: 'secret',
+        }),
+      /PRIVATE_S3_BUCKET/,
+    );
+
+    // Full credentials pass startup check
+    const validCfg = buildStorageConfig({
+      NODE_ENV: 'production',
+      CLOUDINARY_CLOUD_NAME: 'demo',
+      CLOUDINARY_API_KEY: 'key',
+      CLOUDINARY_API_SECRET: 'secret',
+      PRIVATE_S3_ENDPOINT: 'https://s3.ap-south-1.amazonaws.com',
+      PRIVATE_S3_REGION: 'ap-south-1',
+      PRIVATE_S3_BUCKET: 'uniihub-private',
+      PRIVATE_S3_ACCESS_KEY_ID: 'AKIAEXAMPLE',
+      PRIVATE_S3_SECRET_ACCESS_KEY: 'secret-example',
+    });
+    assert.equal(validCfg.cloudinary.enabled, true);
+    assert.equal(validCfg.privateS3.enabled, true);
+
+    // Verify AWS4-HMAC-SHA256 PUT & GET against an in-memory S3 mock HTTP server
+    const bucketStore = new Map();
+    const s3Server = http.createServer((req, res) => {
+      assert.match(req.headers.authorization || '', /^AWS4-HMAC-SHA256 Credential=AKIA_TEST\//);
+      assert.ok(req.headers['x-amz-content-sha256']);
+      assert.ok(req.headers['x-amz-date']);
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => {
+        if (req.method === 'PUT') {
+          bucketStore.set(req.url, Buffer.concat(chunks));
+          res.writeHead(200);
+          res.end();
+        } else if (req.method === 'GET') {
+          const data = bucketStore.get(req.url);
+          if (!data) {
+            res.writeHead(404);
+            res.end();
+            return;
+          }
+          res.writeHead(200, { 'Content-Type': 'application/pdf' });
+          res.end(data);
+        }
+      });
+    });
+
+    await new Promise((resolve) => s3Server.listen(0, '127.0.0.1', resolve));
+    const s3Override = {
+      enabled: true,
+      endpoint: `http://127.0.0.1:${s3Server.address().port}`,
+      region: 'ap-south-1',
+      bucket: 'uniihub-private-docs',
+      accessKeyId: 'AKIA_TEST',
+      secretAccessKey: 'SECRET_TEST',
+    };
+
+    try {
+      const uploaded = await privateStorageAdapter.upload({
+        buffer: VALID_PDF,
+        mimeType: 'application/pdf',
+        category: FILE_CATEGORIES.OWNERSHIP_DOC,
+        ext: '.pdf',
+        s3Override,
+      });
+      assert.equal(uploaded.provider, 'private_s3');
+      assert.match(uploaded.storageKey, /^private\/ownership_doc\/.+\.pdf$/);
+
+      const downloaded = await privateStorageAdapter.readBuffer(uploaded, s3Override);
+      assert.deepEqual(downloaded, VALID_PDF);
+    } finally {
+      await new Promise((resolve) => s3Server.close(resolve));
+    }
   });
 });

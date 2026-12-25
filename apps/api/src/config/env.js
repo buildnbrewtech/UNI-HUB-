@@ -22,9 +22,52 @@ function required(name, devFallback) {
   throw new Error(`Missing required environment variable: ${name}`);
 }
 
-const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
-const cloudinaryApiKey = process.env.CLOUDINARY_API_KEY || '';
-const cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET || '';
+export function buildStorageConfig(rawEnv = process.env) {
+  const prod = (rawEnv.NODE_ENV || 'development') === 'production';
+
+  const cloudinary = {
+    cloudName: rawEnv.CLOUDINARY_CLOUD_NAME || '',
+    apiKey: rawEnv.CLOUDINARY_API_KEY || '',
+    apiSecret: rawEnv.CLOUDINARY_API_SECRET || '',
+  };
+  cloudinary.enabled = Boolean(cloudinary.cloudName && cloudinary.apiKey && cloudinary.apiSecret);
+
+  const privateS3 = {
+    endpoint: (rawEnv.PRIVATE_S3_ENDPOINT || '').replace(/\/+$/, ''),
+    region: rawEnv.PRIVATE_S3_REGION || '',
+    bucket: rawEnv.PRIVATE_S3_BUCKET || '',
+    accessKeyId: rawEnv.PRIVATE_S3_ACCESS_KEY_ID || '',
+    secretAccessKey: rawEnv.PRIVATE_S3_SECRET_ACCESS_KEY || '',
+  };
+  privateS3.enabled = Boolean(
+    privateS3.endpoint &&
+      privateS3.region &&
+      privateS3.bucket &&
+      privateS3.accessKeyId &&
+      privateS3.secretAccessKey,
+  );
+
+  if (prod) {
+    const missing = [];
+    if (!cloudinary.cloudName) missing.push('CLOUDINARY_CLOUD_NAME');
+    if (!cloudinary.apiKey) missing.push('CLOUDINARY_API_KEY');
+    if (!cloudinary.apiSecret) missing.push('CLOUDINARY_API_SECRET');
+    if (!privateS3.endpoint) missing.push('PRIVATE_S3_ENDPOINT');
+    if (!privateS3.region) missing.push('PRIVATE_S3_REGION');
+    if (!privateS3.bucket) missing.push('PRIVATE_S3_BUCKET');
+    if (!privateS3.accessKeyId) missing.push('PRIVATE_S3_ACCESS_KEY_ID');
+    if (!privateS3.secretAccessKey) missing.push('PRIVATE_S3_SECRET_ACCESS_KEY');
+    if (missing.length > 0) {
+      throw new Error(
+        `Production startup refused: durable storage is required (local disk is disabled in production). Missing: ${missing.join(', ')}`,
+      );
+    }
+  }
+
+  return { cloudinary, privateS3 };
+}
+
+const storageConfig = buildStorageConfig(process.env);
 
 export const env = {
   nodeEnv,
@@ -46,12 +89,9 @@ export const env = {
   otpDevEcho: !isProduction && process.env.OTP_DEV_ECHO !== 'false',
   smsWebhookUrl: process.env.SMS_WEBHOOK_URL || '',
   smsApiKey: process.env.SMS_API_KEY || '',
-  cloudinary: {
-    cloudName: cloudinaryCloudName,
-    apiKey: cloudinaryApiKey,
-    apiSecret: cloudinaryApiSecret,
-    enabled: Boolean(cloudinaryCloudName && cloudinaryApiKey && cloudinaryApiSecret),
-  },
+  cloudinary: storageConfig.cloudinary,
+  privateS3: storageConfig.privateS3,
+  // Local disk directories are used ONLY when NODE_ENV !== 'production' and cloud credentials are unset
   privateStorageDir: path.resolve(
     process.env.PRIVATE_STORAGE_DIR || path.join(repoRoot, 'storage', 'private'),
   ),
