@@ -1,16 +1,21 @@
 import {
   LEAD_KINDS,
+  UNLOCK_TARGET_TYPES,
   detectContactDetails,
   validateLeadInput,
 } from '@uniihub/shared';
 import { ApiError } from '../../utils/ApiError.js';
 import { notificationService } from '../notifications/notification.service.js';
+import { paymentsService } from '../payments/payment.service.js';
 import { Lead } from './lead.model.js';
 
-function sanitizePropertySummary(prop) {
+const BUYER_LEAD_PROP_FIELDS =
+  'title city locality exactAddress coordinates price listingType type status sellerConsent isHiddenByConsent';
+
+function sanitizePropertySummary(prop, unlocked = false) {
   if (!prop) return null;
   const id = String(prop._id ?? prop.id);
-  return {
+  const base = {
     id,
     title: prop.title,
     city: prop.city,
@@ -20,9 +25,24 @@ function sanitizePropertySummary(prop) {
     type: prop.type,
     status: prop.status,
   };
+  if (unlocked) {
+    base.exactAddress = prop.exactAddress;
+    if (prop.coordinates?.lat != null && prop.coordinates?.lng != null) {
+      base.coordinates = { lat: prop.coordinates.lat, lng: prop.coordinates.lng };
+    }
+  }
+  return base;
 }
 
-function serializeLeadForBuyer(lead) {
+function isConsentActiveOnPopulatedProp(prop) {
+  if (!prop) return false;
+  return Boolean(prop.sellerConsent?.accepted && !prop.isHiddenByConsent);
+}
+
+function serializeLeadForBuyer(lead, unlocked = false) {
+  const sellerDoc = lead.seller && lead.seller._id ? lead.seller : null;
+  const canReveal = unlocked && isConsentActiveOnPopulatedProp(lead.property);
+
   return {
     id: lead.id,
     kind: lead.kind,
@@ -33,12 +53,24 @@ function serializeLeadForBuyer(lead) {
     sellerReply: lead.sellerReply,
     repliedAt: lead.repliedAt,
     createdAt: lead.createdAt,
-    property: sanitizePropertySummary(lead.property),
+    contactUnlocked: canReveal,
+    ...(canReveal &&
+      sellerDoc && {
+        sellerContact: {
+          name: sellerDoc.name,
+          phone: sellerDoc.phone,
+          email: sellerDoc.email,
+        },
+      }),
+    property: sanitizePropertySummary(lead.property, canReveal),
   };
 }
 
-function serializeLeadForSeller(lead) {
-  const buyerId = String(lead.buyer?._id ?? lead.buyer ?? '');
+function serializeLeadForSeller(lead, unlocked = false) {
+  const buyerDoc = lead.buyer && lead.buyer._id ? lead.buyer : null;
+  const buyerId = String(buyerDoc?._id ?? lead.buyer ?? '');
+  const canReveal = unlocked && isConsentActiveOnPopulatedProp(lead.property);
+
   return {
     id: lead.id,
     kind: lead.kind,
@@ -50,10 +82,17 @@ function serializeLeadForSeller(lead) {
     repliedAt: lead.repliedAt,
     stage: lead.stage,
     createdAt: lead.createdAt,
-    // Contacts remain hidden until Phase 4 paid unlock
     buyerAlias: `Enquirer #${buyerId.slice(-6).toUpperCase()}`,
-    contactUnlocked: false,
-    property: sanitizePropertySummary(lead.property),
+    contactUnlocked: canReveal,
+    ...(canReveal &&
+      buyerDoc && {
+        buyerContact: {
+          name: buyerDoc.name,
+          phone: buyerDoc.phone,
+          email: buyerDoc.email,
+        },
+      }),
+    property: sanitizePropertySummary(lead.property, false),
   };
 }
 
@@ -97,18 +136,64 @@ export const leadsService = {
       metadata: { leadId: lead.id, propertyId: String(property.id || property._id) },
     });
 
-    const populated = await Lead.findById(lead._id).populate(
-      'property',
-      'title city locality price listingType type status',
-    );
-    return serializeLeadForBuyer(populated);
+    const unlocked = await paymentsService.hasActiveUnlock({
+      userId: buyer.id,
+      targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+      targetId: String(property.id || property._id),
+    });
+    const populated = await Lead.findById(lead._id)
+      .populate('property', BUYER_LEAD_PROP_FIELDS)
+      .populate('seller', 'name email phone');
+    return serializeLeadForBuyer(populated, unlocked);
+  },
+
+  /**
+   * Ensures a shared lead record exists when a buyer completes a paid unlock
+   * so both buyer and seller immediately see each other's contact details.
+   */
+  async recordPaidUnlock({ propertyId, propertyTitle = 'your property', buyerId, sellerId }) {
+    const existing = await Lead.findOne({ property: propertyId, buyer: buyerId });
+    if (!existing) {
+      await Lead.create({
+        property: propertyId,
+        buyer: buyerId,
+        seller: sellerId,
+        kind: LEAD_KINDS.ENQUIRY,
+        message: 'Unlocked direct contact details and exact location.',
+        stage: 'contacted',
+      });
+    } else if (existing.stage === 'new') {
+      existing.stage = 'contacted';
+      await existing.save();
+    }
+
+    await notificationService.create({
+      userId: sellerId,
+      type: 'enquiry_received',
+      title: `Verified contact unlock on ${propertyTitle}`,
+      body: 'A buyer completed a paid unlock. Both parties can now view direct contact details.',
+      link: '/dashboard',
+      metadata: { propertyId },
+    });
   },
 
   async listSentByBuyer(buyer) {
     const docs = await Lead.find({ buyer: buyer.id })
       .sort({ createdAt: -1 })
-      .populate('property', 'title city locality price listingType type status');
-    return docs.map(serializeLeadForBuyer);
+      .populate('property', BUYER_LEAD_PROP_FIELDS)
+      .populate('seller', 'name email phone');
+
+    const propIds = docs.map((d) => String(d.property?._id ?? d.property)).filter(Boolean);
+    const unlockedMap = await paymentsService.getActiveUnlockedBuyerSet({
+      targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+      targetIds: propIds,
+    });
+
+    return docs.map((d) => {
+      const pid = String(d.property?._id ?? d.property);
+      const isUnlocked = Boolean(unlockedMap.get(pid)?.has(buyer.id));
+      return serializeLeadForBuyer(d, isUnlocked);
+    });
   },
 
   async listReceivedBySeller(seller, { propertyId } = {}) {
@@ -116,28 +201,50 @@ export const leadsService = {
     if (propertyId) filter.property = propertyId;
     const docs = await Lead.find(filter)
       .sort({ createdAt: -1 })
-      .populate('property', 'title city locality price listingType type status');
-    return docs.map(serializeLeadForSeller);
+      .populate('property', BUYER_LEAD_PROP_FIELDS)
+      .populate('buyer', 'name email phone');
+
+    const propIds = docs.map((d) => String(d.property?._id ?? d.property)).filter(Boolean);
+    const unlockedMap = await paymentsService.getActiveUnlockedBuyerSet({
+      targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+      targetIds: propIds,
+    });
+
+    return docs.map((d) => {
+      const pid = String(d.property?._id ?? d.property);
+      const bid = String(d.buyer?._id ?? d.buyer);
+      const isUnlocked = Boolean(unlockedMap.get(pid)?.has(bid));
+      return serializeLeadForSeller(d, isUnlocked);
+    });
   },
 
   async respondAsSeller(seller, leadId, { sellerReply, visitStatus }) {
-    const lead = await Lead.findById(leadId).populate(
-      'property',
-      'title city locality price listingType type status',
-    );
+    const lead = await Lead.findById(leadId)
+      .populate('property', BUYER_LEAD_PROP_FIELDS)
+      .populate('buyer', 'name email phone');
     if (!lead) throw ApiError.notFound('Enquiry not found');
     if (String(lead.seller) !== seller.id) {
       throw ApiError.forbidden('You can only respond to enquiries on your own listings');
     }
+
+    const propId = String(lead.property?._id ?? lead.property);
+    const buyerId = String(lead.buyer?._id ?? lead.buyer);
+    const isUnlocked = await paymentsService.hasActiveUnlock({
+      userId: buyerId,
+      targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+      targetId: propId,
+    });
 
     if (sellerReply !== undefined) {
       const trimmed = String(sellerReply).trim();
       if (trimmed.length > 1000) {
         throw ApiError.badRequest('Reply must be 1000 characters or fewer');
       }
-      const violation = detectContactDetails(trimmed);
-      if (violation) {
-        throw ApiError.badRequest('Validation failed', { sellerReply: violation });
+      if (!isUnlocked) {
+        const violation = detectContactDetails(trimmed);
+        if (violation) {
+          throw ApiError.badRequest('Validation failed', { sellerReply: violation });
+        }
       }
       lead.sellerReply = trimmed;
       lead.repliedAt = new Date();
@@ -161,7 +268,7 @@ export const leadsService = {
     await lead.save();
 
     await notificationService.create({
-      userId: String(lead.buyer),
+      userId: buyerId,
       type: 'enquiry_reply',
       title: `Update on your enquiry for ${lead.property?.title || 'a property'}`,
       body: lead.sellerReply
@@ -171,7 +278,7 @@ export const leadsService = {
       metadata: { leadId: lead.id },
     });
 
-    return serializeLeadForSeller(lead);
+    return serializeLeadForSeller(lead, isUnlocked);
   },
 
   async summarizeByProperties(propertyIds = []) {

@@ -13,6 +13,7 @@ import {
   adminUsersApi,
   auditApi,
   filesApi,
+  paymentsApi,
   plansApi,
   verificationApi,
 } from '../../lib/coreApi.js';
@@ -31,6 +32,8 @@ export default function AdminDashboard() {
   const [identityQueue, setIdentityQueue] = useState(null);
   const [users, setUsers] = useState(null);
   const [sellers, setSellers] = useState(null);
+  const [payments, setPayments] = useState(null);
+  const [onlyFlaggedRefunds, setOnlyFlaggedRefunds] = useState(false);
   const [duplicates, setDuplicates] = useState(null);
   const [reports, setReports] = useState(null);
   const [logs, setLogs] = useState(null);
@@ -48,21 +51,23 @@ export default function AdminDashboard() {
       verificationApi.adminListIdentity('pending'),
       adminUsersApi.list(),
       plansApi.adminListSellers(),
+      paymentsApi.adminListOrders(onlyFlaggedRefunds ? { refundFlagged: 'true' } : {}),
       propertyApi.adminListDuplicates(),
       propertyApi.adminListReports('open'),
       auditApi.list({ limit: 80 }),
     ])
-      .then(([q, idQ, u, sel, dup, rep, aud]) => {
+      .then(([q, idQ, u, sel, pay, dup, rep, aud]) => {
         setQueue(q);
         setIdentityQueue(idQ);
         setUsers(u);
         setSellers(sel);
+        setPayments(pay);
         setDuplicates(dup);
         setReports(rep);
         setLogs(aud);
       })
       .catch(setError);
-  }, []);
+  }, [onlyFlaggedRefunds]);
 
   useEffect(loadAll, [loadAll]);
 
@@ -136,6 +141,13 @@ export default function AdminDashboard() {
           onClick={() => setTab('plans')}
         >
           Plans ({sellers?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'payments' ? 'active' : ''}`}
+          onClick={() => setTab('payments')}
+        >
+          Payments & Refunds ({payments?.length ?? 0})
         </button>
         <button
           type="button"
@@ -646,6 +658,101 @@ export default function AdminDashboard() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === 'payments' && payments && (
+        <div className="stack">
+          <div className="row-between">
+            <label className="compare-check">
+              <input
+                type="checkbox"
+                checked={onlyFlaggedRefunds}
+                onChange={(e) => setOnlyFlaggedRefunds(e.target.checked)}
+              />
+              Show only payments flagged for refund
+            </label>
+          </div>
+          {payments.length === 0 && <p>No matching payment orders.</p>}
+          <div className="table-wrap">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Date</th>
+                  <th>User</th>
+                  <th>Item</th>
+                  <th>Total</th>
+                  <th>Status / Fulfillment</th>
+                  <th>Refund</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {payments.map((o) => (
+                  <tr key={o.id}>
+                    <td>{new Date(o.createdAt).toLocaleString()}</td>
+                    <td>{o.user?.email || '—'}</td>
+                    <td>
+                      {o.targetTitle || o.purpose}
+                      <br />
+                      <small className="text-muted">
+                        <code>{o.razorpayOrderId}</code>
+                      </small>
+                    </td>
+                    <td>
+                      ₹{o.totalInr.toFixed(2)}
+                      {o.gstRatePercent > 0 && (
+                        <small className="text-muted"> ({o.gstRatePercent}% GST)</small>
+                      )}
+                    </td>
+                    <td>
+                      <span className="badge badge-draft">{o.status}</span>{' '}
+                      <small className="text-muted">({o.fulfillmentStatus})</small>
+                    </td>
+                    <td>
+                      {o.refundStatus === 'flagged' ? (
+                        <div>
+                          <span className="badge badge-rejected">Flagged</span>
+                          <br />
+                          <small className="text-muted">{o.refundReason}</small>
+                        </div>
+                      ) : o.refundStatus !== 'none' ? (
+                        <span className="badge badge-expired">
+                          {o.refundStatus} (₹{o.refundedInr.toFixed(2)})
+                        </span>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                    <td>
+                      {o.status === 'captured' && o.refundedPaise < o.totalPaise ? (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          disabled={busyId === `rfnd-${o.id}`}
+                          onClick={() =>
+                            runAction(
+                              `rfnd-${o.id}`,
+                              () =>
+                                paymentsApi.adminRefundOrder(o.id, {
+                                  reason:
+                                    o.refundReason || 'Full refund processed by UniiHub Admin',
+                                }),
+                              `Processed full refund on ${o.razorpayOrderId}.`,
+                            )
+                          }
+                        >
+                          Full Refund
+                        </button>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

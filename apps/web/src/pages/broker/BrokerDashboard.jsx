@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ALL_PROPERTY_STATUSES, PLANS, PLAN_TIERS, PROPERTY_STATUS } from '@uniihub/shared';
+import {
+  ALL_PROPERTY_STATUSES,
+  PAYMENT_PURPOSES,
+  PLANS,
+  PLAN_TIERS,
+  PROPERTY_STATUS,
+} from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { leadsApi } from '../../lib/coreApi.js';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import PaymentCheckoutBox from '../../components/PaymentCheckoutBox.jsx';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
 import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
 
 export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/dashboard/broker' }) {
@@ -191,6 +199,13 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         >
           CRM <span className="badge badge-draft">Coming soon</span>
         </button>
+        <button
+          type="button"
+          className={`tab-btn ${section === 'payments' ? 'active' : ''}`}
+          onClick={() => setSection('payments')}
+        >
+          Payments & Receipts
+        </button>
       </div>
 
       <ErrorMessage error={error} />
@@ -351,16 +366,22 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
             <div key={l.id} className="card stack-tight">
               <div className="row-between">
                 <strong>
-                  {l.buyerAlias} on{' '}
+                  {l.contactUnlocked && l.buyerContact
+                    ? `${l.buyerContact.name} (+91 ${l.buyerContact.phone || 'N/A'} · ${l.buyerContact.email})`
+                    : l.buyerAlias}{' '}
+                  on{' '}
                   {l.property ? (
                     <Link to={`/properties/${l.property.id}`}>{l.property.title}</Link>
                   ) : (
                     'listing'
                   )}
                 </strong>
-                <span className="badge badge-pending">
-                  {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : l.stage}
-                </span>
+                <div className="row-actions">
+                  {l.contactUnlocked && <span className="badge badge-approved">Paid Unlock</span>}
+                  <span className="badge badge-pending">
+                    {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : l.stage}
+                  </span>
+                </div>
               </div>
               <p>{l.message}</p>
               {l.preferredVisitDate && (
@@ -421,48 +442,65 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
       )}
 
       {section === 'plan' && (
-        <div className="grid grid-2">
-          <div className="card stack-tight">
-            <div className="row-between">
-              <h3>{PLANS.free.name}</h3>
-              <strong>₹0</strong>
+        <div className="stack">
+          <div className="grid grid-2">
+            <div className="card stack-tight">
+              <div className="row-between">
+                <h3>{PLANS.free.name}</h3>
+                <strong>₹0</strong>
+              </div>
+              <ul>
+                <li>
+                  Up to <strong>{PLANS.free.maxActiveListings}</strong> active listings (pending,
+                  live, on hold)
+                </li>
+                <li>Basic enquiry & site visit list</li>
+                <li>Standard search placement</li>
+              </ul>
+              {!isPremium && <span className="badge badge-approved">Active plan</span>}
             </div>
-            <ul>
-              <li>Up to <strong>{PLANS.free.maxActiveListings}</strong> active listings (pending, live, on hold)</li>
-              <li>Basic enquiry & site visit list</li>
-              <li>Standard search placement</li>
-            </ul>
-            {!isPremium && <span className="badge badge-approved">Active plan</span>}
+
+            <div className="card stack-tight plan-card-premium">
+              <div className="row-between">
+                <h3>{PLANS.premium.name}</h3>
+                <strong>
+                  ₹{PLANS.premium.priceInr} / {PLANS.premium.durationDays} days
+                </strong>
+              </div>
+              <ul>
+                <li>Up to <strong>{PLANS.premium.maxActiveListings}</strong> active listings</li>
+                <li><strong>&ldquo;Sponsored&rdquo;</strong> top placement priority</li>
+                <li>Listing performance <strong>Analytics</strong></li>
+                <li>Full <strong>CRM</strong> pipeline (Coming soon)</li>
+                <li>
+                  <strong>{PLANS.premium.maxLifetimeLayouts}</strong> plot layout request (max{' '}
+                  <strong>{PLANS.premium.maxPlotsPerLayout}</strong> plots) once per account (Coming
+                  soon)
+                </li>
+              </ul>
+              {isPremium && (
+                <span className="badge badge-sponsored">
+                  Active until {new Date(usage.subscription.expiresAt).toLocaleDateString()}
+                </span>
+              )}
+            </div>
           </div>
 
-          <div className="card stack-tight plan-card-premium">
-            <div className="row-between">
-              <h3>{PLANS.premium.name}</h3>
-              <strong>
-                ₹{PLANS.premium.priceInr} / {PLANS.premium.durationDays} days
-              </strong>
-            </div>
-            <ul>
-              <li>Up to <strong>{PLANS.premium.maxActiveListings}</strong> active listings</li>
-              <li><strong>&ldquo;Sponsored&rdquo;</strong> top placement priority</li>
-              <li>Listing performance <strong>Analytics</strong></li>
-              <li>Full <strong>CRM</strong> pipeline (Coming soon)</li>
-              <li>
-                <strong>{PLANS.premium.maxLifetimeLayouts}</strong> plot layout request (max{' '}
-                <strong>{PLANS.premium.maxPlotsPerLayout}</strong> plots) once per account (Coming
-                soon)
-              </li>
-            </ul>
-            {isPremium ? (
-              <span className="badge badge-sponsored">
-                Active until {new Date(usage.subscription.expiresAt).toLocaleDateString()}
-              </span>
-            ) : (
-              <p className="text-muted">
-                Online Razorpay checkout unlocks in Phase 4 (or contact Admin for manual activation).
-              </p>
-            )}
-          </div>
+          <PaymentCheckoutBox
+            purpose={PAYMENT_PURPOSES.PREMIUM_PLAN}
+            title={
+              isPremium
+                ? 'Renew Premium Early (+30 Days Added)'
+                : 'Activate UniiHub Premium (30 Days)'
+            }
+            subtitle={
+              isPremium
+                ? 'Early renewal stacks 30 additional days onto your current Premium expiry date.'
+                : 'Unlock 25 active listings, Sponsored priority, and Seller Analytics immediately after captured payment.'
+            }
+            buttonLabel={isPremium ? 'Renew Early (+30 Days)' : undefined}
+            onCompleted={() => loadListingsAndUsage()}
+          />
         </div>
       )}
 
@@ -498,6 +536,10 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                     <div className="card">
                       <small className="text-muted">Site Visit Requests</small>
                       <h2>{analytics.totals.totalSiteVisits}</h2>
+                    </div>
+                    <div className="card">
+                      <small className="text-muted">Paid Contact Unlocks</small>
+                      <h2>{analytics.totals.totalUnlocks ?? 0}</h2>
                     </div>
                   </div>
 
@@ -580,6 +622,8 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
           </p>
         </div>
       )}
+
+      {section === 'payments' && <PaymentHistoryPanel />}
     </div>
   );
 }

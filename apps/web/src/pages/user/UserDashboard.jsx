@@ -5,6 +5,7 @@ import { useAuth } from '../../app/AuthContext.jsx';
 import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
 import { PropertyCard, formatPrice, propertyApi } from '../../modules/property/index.js';
 
 export default function UserDashboard() {
@@ -98,6 +99,13 @@ export default function UserDashboard() {
           onClick={() => setTab('alerts')}
         >
           Alerts {notifs.unreadCount > 0 ? `(${notifs.unreadCount} new)` : ''}
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'payments' ? 'active' : ''}`}
+          onClick={() => setTab('payments')}
+        >
+          Payments & Receipts
         </button>
       </div>
 
@@ -202,6 +210,18 @@ export default function UserDashboard() {
                     <strong>Seller reply:</strong> {l.sellerReply}
                   </div>
                 )}
+                {l.contactUnlocked && l.sellerContact && (
+                  <div className="alert alert-success">
+                    <strong>Unlocked Seller Contact:</strong> {l.sellerContact.name} ·{' '}
+                    {l.sellerContact.phone && `+91 ${l.sellerContact.phone} · `}
+                    {l.sellerContact.email}
+                    {l.property?.exactAddress && (
+                      <div>
+                        <strong>Exact Address:</strong> {l.property.exactAddress}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -239,6 +259,8 @@ export default function UserDashboard() {
           )}
         </div>
       )}
+
+      {tab === 'payments' && <PaymentHistoryPanel />}
     </div>
   );
 }

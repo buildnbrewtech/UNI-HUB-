@@ -9,6 +9,7 @@ import {
   PROPERTY_STATUS,
   REPORT_STATUS,
   ROLES,
+  UNLOCK_TARGET_TYPES,
   VERIFICATION_STATUS,
   isPremiumPlanActive,
   validateAdminDecision,
@@ -24,6 +25,7 @@ import {
   doesPropertyMatchUserPrefs,
   notificationService,
 } from '../../core/notifications/index.js';
+import { paymentsService } from '../../core/payments/index.js';
 import { plansService } from '../../core/plans/index.js';
 import { usersService } from '../../core/users/index.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -104,9 +106,15 @@ function isPubliclyVisible(property) {
  * Public responses NEVER contain owner name, phone, email, exactAddress, coordinates,
  * unapproved photos/brochures, or private ownership document IDs.
  */
-export function serializeProperty(property, viewer = null) {
+export function serializeProperty(property, viewer = null, { hasPaidUnlock = false } = {}) {
   const privileged = isOwner(viewer, property) || isAdmin(viewer);
   const ownerDoc = property.owner && property.owner._id ? property.owner : null;
+  const consentAndSellerActive = Boolean(
+    property.sellerConsent?.accepted &&
+      !property.isHiddenByConsent &&
+      (!ownerDoc || (!ownerDoc.isBlocked && ownerDoc.isActive !== false)),
+  );
+  const revealToPaidBuyer = Boolean(!privileged && hasPaidUnlock && consentAndSellerActive);
 
   const approvedPhotos = (property.photos || [])
     .filter((f) => f && f.moderationStatus === MODERATION_STATUS.APPROVED)
@@ -155,10 +163,31 @@ export function serializeProperty(property, viewer = null) {
     },
     photos: approvedPhotos,
     brochure: brochureApproved,
-    contactProtected: true,
+    contactProtected: !revealToPaidBuyer && !privileged,
+    contactUnlocked: revealToPaidBuyer,
+    unlockEligible: Boolean(!privileged && !revealToPaidBuyer && isPubliclyVisible(property)),
     createdAt: property.createdAt,
     updatedAt: property.updatedAt,
   };
+
+  if (revealToPaidBuyer) {
+    return {
+      ...base,
+      exactAddress: property.exactAddress,
+      coordinates:
+        property.coordinates?.lat != null && property.coordinates?.lng != null
+          ? { lat: property.coordinates.lat, lng: property.coordinates.lng }
+          : null,
+      ...(ownerDoc && {
+        sellerContact: {
+          name: ownerDoc.name,
+          phone: ownerDoc.phone,
+          email: ownerDoc.email,
+          listedByRole: property.listedByRole,
+        },
+      }),
+    };
+  }
 
   if (!privileged) {
     return base;
@@ -800,7 +829,22 @@ export const propertyService = {
     if (!property) throw ApiError.notFound('Property not found');
 
     const privileged = isOwner(viewer, property) || isAdmin(viewer);
-    if (!privileged && !isPubliclyVisible(property)) {
+    const hasPaidUnlock =
+      !privileged && viewer
+        ? await paymentsService.hasActiveUnlock({
+            userId: viewer.id,
+            targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+            targetId: String(property._id),
+          })
+        : false;
+
+    const consentAndSellerOk = Boolean(
+      property.sellerConsent?.accepted &&
+        !property.isHiddenByConsent &&
+        (!property.owner || (!property.owner.isBlocked && property.owner.isActive !== false)),
+    );
+
+    if (!privileged && !isPubliclyVisible(property) && !(hasPaidUnlock && consentAndSellerOk)) {
       throw ApiError.notFound('Property not found');
     }
 
@@ -808,8 +852,7 @@ export const propertyService = {
       await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
     }
 
-    // Never expose privileged fields unless explicitly requested by owner or admin
-    return serializeProperty(property, privileged ? viewer : null);
+    return serializeProperty(property, privileged ? viewer : null, { hasPaidUnlock });
   },
 
   async getByShareSlug(slug, viewer) {
@@ -818,14 +861,28 @@ export const propertyService = {
     if (!property) throw ApiError.notFound('Shared property link is invalid or unavailable');
 
     const privileged = isOwner(viewer, property) || isAdmin(viewer);
-    // Share links strictly return public representation (even before paid unlock)
-    if (!isPubliclyVisible(property) && !privileged) {
+    const hasPaidUnlock =
+      !privileged && viewer
+        ? await paymentsService.hasActiveUnlock({
+            userId: viewer.id,
+            targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+            targetId: String(property._id),
+          })
+        : false;
+
+    const consentAndSellerOk = Boolean(
+      property.sellerConsent?.accepted &&
+        !property.isHiddenByConsent &&
+        (!property.owner || (!property.owner.isBlocked && property.owner.isActive !== false)),
+    );
+
+    if (!privileged && !isPubliclyVisible(property) && !(hasPaidUnlock && consentAndSellerOk)) {
       throw ApiError.notFound('Shared property link is invalid or unavailable');
     }
     if (!privileged) {
       await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
     }
-    return serializeProperty(property, null);
+    return serializeProperty(property, privileged ? viewer : null, { hasPaidUnlock });
   },
 
   async getSellerPlanUsage(user) {
@@ -858,7 +915,7 @@ export const propertyService = {
     const listings = await Property.find({ owner: user.id }).sort({ createdAt: -1 });
     const propIds = listings.map((p) => p._id);
 
-    const [shortlistRows, leadsByProp] = await Promise.all([
+    const [shortlistRows, leadsByProp, unlockedMap] = await Promise.all([
       propIds.length
         ? Shortlist.aggregate([
             { $match: { property: { $in: propIds } } },
@@ -866,6 +923,10 @@ export const propertyService = {
           ])
         : [],
       leadsService.summarizeByProperties(propIds),
+      paymentsService.getActiveUnlockedBuyerSet({
+        targetType: UNLOCK_TARGET_TYPES.PROPERTY,
+        targetIds: propIds.map(String),
+      }),
     ]);
 
     const shortlistMap = new Map(shortlistRows.map((r) => [String(r._id), r.count]));
@@ -875,6 +936,7 @@ export const propertyService = {
     let totalShortlists = 0;
     let totalEnquiries = 0;
     let totalSiteVisits = 0;
+    let totalUnlocks = 0;
     let activeListings = 0;
 
     const perListing = listings.map((p) => {
@@ -882,11 +944,13 @@ export const propertyService = {
       const views = p.viewsCount || 0;
       const shortlists = shortlistMap.get(pid) || 0;
       const leadStats = leadsByProp.get(pid) || { enquiries: 0, siteVisits: 0 };
+      const unlocks = unlockedMap.get(pid)?.size || 0;
 
       totalViews += views;
       totalShortlists += shortlists;
       totalEnquiries += leadStats.enquiries;
       totalSiteVisits += leadStats.siteVisits;
+      totalUnlocks += unlocks;
       if (ACTIVE_PROPERTY_STATUSES.includes(p.status)) activeListings += 1;
 
       return {
@@ -900,6 +964,7 @@ export const propertyService = {
         shortlists,
         enquiries: leadStats.enquiries,
         siteVisits: leadStats.siteVisits,
+        unlocks,
       };
     });
 
@@ -911,6 +976,7 @@ export const propertyService = {
         totalShortlists,
         totalEnquiries,
         totalSiteVisits,
+        totalUnlocks,
       },
       listings: perListing,
     };
@@ -1230,3 +1296,46 @@ export const propertyService = {
     return report;
   },
 };
+
+paymentsService.registerTargetResolver(UNLOCK_TARGET_TYPES.PROPERTY, {
+  async checkAvailability(propertyId, buyerUserId) {
+    await propertyService.expireStaleListings();
+    const property = await Property.findById(propertyId).populate('owner', OWNER_POPULATE);
+    if (!property) {
+      return { available: false, reason: 'Listing does not exist' };
+    }
+    if (ownerIdOf(property) === String(buyerUserId)) {
+      return { available: false, reason: 'You cannot unlock your own listing' };
+    }
+    if (!property.owner || !property.owner.isActive || property.owner.isBlocked) {
+      return { available: false, reason: 'Seller account is blocked or inactive' };
+    }
+    if (property.isHiddenByConsent || !property.sellerConsent?.accepted) {
+      return { available: false, reason: 'Listing is hidden because seller consent is inactive' };
+    }
+    if (property.status !== PROPERTY_STATUS.LIVE) {
+      return {
+        available: false,
+        reason: `Listing is not available for unlock (status: ${property.status})`,
+      };
+    }
+    if (property.expiresAt && property.expiresAt.getTime() <= Date.now()) {
+      return { available: false, reason: 'Listing has expired' };
+    }
+    return {
+      available: true,
+      sellerId: ownerIdOf(property),
+      title: property.title,
+    };
+  },
+
+  async onUnlocked({ targetId, buyerId, sellerId }) {
+    const prop = await Property.findById(targetId).select('title');
+    await leadsService.recordPaidUnlock({
+      propertyId: targetId,
+      propertyTitle: prop?.title || 'your property',
+      buyerId,
+      sellerId,
+    });
+  },
+});

@@ -240,4 +240,52 @@ export const plansService = {
 
     return user;
   },
+
+  async grantPaidPremium(userId, durationDays = PLANS[PLAN_TIERS.PREMIUM].durationDays) {
+    const user = await User.findById(userId);
+    if (!user) throw ApiError.notFound('User not found');
+    if (!isSellerAccount(user)) {
+      throw ApiError.forbidden('Premium plan applies only to owner and broker accounts');
+    }
+
+    const now = new Date();
+    const currentlyActive = isPremiumPlanActive(user.plan, now.getTime());
+    const baseMs = currentlyActive
+      ? new Date(user.plan.expiresAt).getTime()
+      : now.getTime();
+    const nextExpiresAt = new Date(baseMs + durationDays * 24 * 60 * 60 * 1000);
+
+    user.plan = {
+      tier: PLAN_TIERS.PREMIUM,
+      startedAt: currentlyActive && user.plan.startedAt ? user.plan.startedAt : now,
+      expiresAt: nextExpiresAt,
+      assignedBy: 'payment',
+      note: currentlyActive ? 'Early renewal (+30 days)' : 'Paid Premium activation',
+    };
+    await user.save();
+    return { user, expiresAt: nextExpiresAt, wasEarlyRenewal: currentlyActive };
+  },
+
+  async revokePaidPremiumDays(userId, daysToRevoke = PLANS[PLAN_TIERS.PREMIUM].durationDays) {
+    const user = await User.findById(userId);
+    if (!user || !user.plan?.expiresAt) return user;
+
+    const adjustedMs =
+      new Date(user.plan.expiresAt).getTime() - daysToRevoke * 24 * 60 * 60 * 1000;
+
+    if (adjustedMs <= Date.now()) {
+      user.plan = {
+        tier: PLAN_TIERS.FREE,
+        startedAt: null,
+        expiresAt: null,
+        assignedBy: 'payment',
+        note: 'Reverted to Free after full refund',
+      };
+    } else {
+      user.plan.expiresAt = new Date(adjustedMs);
+      user.plan.note = 'Adjusted expiry after full refund of one renewal period';
+    }
+    await user.save();
+    return user;
+  },
 };

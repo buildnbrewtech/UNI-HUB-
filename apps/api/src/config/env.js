@@ -69,6 +69,20 @@ export function buildStorageConfig(rawEnv = process.env) {
 
 const storageConfig = buildStorageConfig(process.env);
 
+const rawGstRate = Number(process.env.GST_RATE_PERCENT ?? 0);
+const gstRatePercent =
+  Number.isFinite(rawGstRate) && rawGstRate >= 0 && rawGstRate <= 100 ? rawGstRate : 0;
+
+const razorpayKeyId = process.env.RAZORPAY_KEY_ID || '';
+const razorpayKeySecret = process.env.RAZORPAY_KEY_SECRET || '';
+const razorpayWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+
+if (isProduction && (!razorpayKeyId || !razorpayKeySecret || !razorpayWebhookSecret)) {
+  throw new Error(
+    'Production startup refused: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET are required',
+  );
+}
+
 export const env = {
   nodeEnv,
   isProduction,
@@ -100,4 +114,16 @@ export const env = {
   ),
   privateLinkTtlSeconds: Number(process.env.PRIVATE_LINK_TTL_SECONDS) || 120,
   reconfirmIntervalDays: Number(process.env.RECONFIRM_INTERVAL_DAYS) || 15,
+  gstRatePercent,
+  razorpay: {
+    keyId: razorpayKeyId,
+    keySecret: razorpayKeySecret,
+    webhookSecret: razorpayWebhookSecret,
+    apiBaseUrl: (process.env.RAZORPAY_API_BASE_URL || 'https://api.razorpay.com/v1').replace(
+      /\/+$/,
+      '',
+    ),
+    enabled: Boolean(razorpayKeyId && razorpayKeySecret),
+    devSimulator: !isProduction && !(razorpayKeyId && razorpayKeySecret),
+  },
 };

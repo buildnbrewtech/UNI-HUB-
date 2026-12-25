@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   LEAD_KINDS,
+  PAYMENT_PURPOSES,
   PROPERTY_STATUS,
   REPORT_REASONS,
+  UNLOCK_TARGET_TYPES,
   VISIT_SLOTS,
   validateLeadInput,
   validateReportInput,
@@ -14,6 +16,7 @@ import { sellerBasePathFor } from '../../lib/dashboard.js';
 import FormField from '../../components/FormField.jsx';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import PaymentCheckoutBox from '../../components/PaymentCheckoutBox.jsx';
 import StatusBadge from './StatusBadge.jsx';
 import { formatPrice } from './format.js';
 import { propertyApi } from './api.js';
@@ -42,6 +45,11 @@ export default function PropertyDetailPage() {
   const [reportErrors, setReportErrors] = useState({});
   const [reportServerErr, setReportServerErr] = useState(null);
   const [reportSent, setReportSent] = useState('');
+
+  const reloadProperty = () => {
+    const req = slug ? propertyApi.getByShareSlug(slug) : propertyApi.get(id);
+    req.then(setProperty).catch(setError);
+  };
 
   useEffect(() => {
     setProperty(null);
@@ -281,12 +289,65 @@ export default function PropertyDetailPage() {
         <p className="description">{property.description}</p>
       </div>
 
-      {property.exactAddress ? (
+      {property.contactUnlocked ? (
+        <div className="card stack-tight unlocked-card">
+          <div className="row-between">
+            <h3>Unlocked Exact Location & Seller Contact</h3>
+            <span className="badge badge-approved">Paid Unlock Active</span>
+          </div>
+          <p>
+            <strong>Exact Address:</strong> {property.exactAddress}
+          </p>
+          {property.coordinates && (
+            <p className="text-muted">
+              <strong>Coordinates:</strong> {property.coordinates.lat}, {property.coordinates.lng}{' '}
+              ·{' '}
+              <a
+                href={`https://www.openstreetmap.org/?mlat=${property.coordinates.lat}&mlon=${property.coordinates.lng}#map=17/${property.coordinates.lat}/${property.coordinates.lng}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Open exact map pin ↗
+              </a>
+            </p>
+          )}
+          {property.sellerContact && (
+            <div className="stack-tight">
+              <p>
+                <strong>Seller ({property.sellerContact.listedByRole}):</strong>{' '}
+                {property.sellerContact.name} ·{' '}
+                {property.sellerContact.phone && `+91 ${property.sellerContact.phone}`} ·{' '}
+                {property.sellerContact.email}
+              </p>
+              {property.sellerContact.phone && (
+                <div className="row-actions">
+                  <a href={`tel:+91${property.sellerContact.phone}`} className="btn btn-sm">
+                    Call +91 {property.sellerContact.phone}
+                  </a>
+                  <a
+                    href={`https://wa.me/91${property.sellerContact.phone}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-sm btn-success"
+                  >
+                    WhatsApp Seller
+                  </a>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      ) : property.exactAddress ? (
         <div className="card">
           <h3>Private Seller / Admin Details</h3>
           <p>
             <strong>Exact Address (hidden from public):</strong> {property.exactAddress}
           </p>
+          {property.coordinates && (
+            <p className="text-muted">
+              Coordinates: {property.coordinates.lat}, {property.coordinates.lng}
+            </p>
+          )}
           {property.expiresAt && (
             <p className="text-muted">
               15-day confirmation valid until: {new Date(property.expiresAt).toLocaleDateString()}
@@ -310,14 +371,21 @@ export default function PropertyDetailPage() {
             </div>
           )}
         </div>
+      ) : property.unlockEligible ? (
+        <PaymentCheckoutBox
+          purpose={PAYMENT_PURPOSES.CONTACT_UNLOCK}
+          targetType={UNLOCK_TARGET_TYPES.PROPERTY}
+          targetId={property.id}
+          subtitle={`Public view shows area only (${property.locality}, ${property.city}). Unlock exact street address, map coordinates, and mutual direct contact details.`}
+          onCompleted={(outcome) => {
+            if (outcome?.granted) reloadProperty();
+          }}
+        />
       ) : (
         <div className="card">
           <h3>Location & Contact Protection</h3>
           <p className="text-muted">
-            Public view shows area only (<strong>{property.locality}, {property.city}</strong>).
-            Exact street address, map coordinates, and direct seller phone/WhatsApp unlock after
-            ₹199 contact unlock (enabled in Phase 4). You can send a free enquiry or site visit
-            request below right now.
+            Contact unlock is unavailable because this listing is currently not live.
           </p>
         </div>
       )}

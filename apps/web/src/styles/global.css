@@ -864,6 +864,49 @@ button {
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
+/* ---------- Phase 4: Checkout, Receipts & Unlocked Cards ---------- */
+.checkout-box {
+  border-color: var(--primary);
+  background: #f8fafc;
+}
+
+.pricing-breakdown {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem 1rem;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.pricing-total {
+  border-top: 1px solid var(--border);
+  padding-top: 0.45rem;
+  margin-top: 0.15rem;
+  font-size: 1.05rem;
+}
+
+.refund-terms {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.refund-terms summary {
+  cursor: pointer;
+  color: var(--primary);
+  font-weight: 500;
+}
+
+.unlocked-card {
+  border-color: var(--success);
+  background: #f0fdf4;
+}
+
+.receipt-card {
+  border-color: var(--primary);
+}
+
 /* ---------- Responsive ---------- */
 @media (max-width: 768px) {
   .menu-toggle {

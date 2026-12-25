@@ -49,3 +49,15 @@ export const plansApi = {
   adminListSellers: () => api.get('/plans/admin/sellers'),
   adminAssignPlan: (userId, payload) => api.patch(`/plans/admin/users/${userId}`, payload),
 };
+
+export const paymentsApi = {
+  getPricing: () => api.get('/payments/pricing'),
+  createOrder: (payload) => api.post('/payments/orders', payload),
+  devSimulate: (razorpayOrderId) => api.post('/payments/dev-simulate', { razorpayOrderId }),
+  verifyCheckout: (payload) => api.post('/payments/verify', payload),
+  listMine: () => api.get('/payments/my'),
+  getReceipt: (orderId) => api.get(`/payments/${orderId}/receipt`),
+  adminListOrders: (query) => api.get('/payments/admin/orders', query),
+  adminRefundOrder: (orderId, payload) =>
+    api.post(`/payments/admin/orders/${orderId}/refund`, payload),
+};
