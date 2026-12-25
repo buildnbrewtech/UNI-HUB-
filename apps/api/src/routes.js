@@ -5,6 +5,7 @@ import { authRouter } from './core/auth/index.js';
 import { filesRouter } from './core/files/index.js';
 import { leadsRouter } from './core/leads/index.js';
 import { notificationsRouter } from './core/notifications/index.js';
+import { plansRouter } from './core/plans/index.js';
 import { usersRouter } from './core/users/index.js';
 import { verificationRouter } from './core/verification/index.js';
 import { propertyModule } from './modules/property/index.js';
@@ -32,6 +33,7 @@ apiRouter.use('/files', filesRouter);
 apiRouter.use('/verification', verificationRouter);
 apiRouter.use('/leads', leadsRouter);
 apiRouter.use('/notifications', notificationsRouter);
+apiRouter.use('/plans', plansRouter);
 apiRouter.use('/audit', auditRouter);
 
 for (const mod of modules) {

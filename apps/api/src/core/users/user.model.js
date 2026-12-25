@@ -1,11 +1,13 @@
 import mongoose from 'mongoose';
 import {
   ALERT_FREQUENCIES,
+  ALL_PLAN_TIERS,
   ALL_ROLES,
   ALL_VERIFICATION_STATUSES,
   CONTACT_WINDOWS,
   FURNISHING_PREFERENCES,
   OWNER_TIMELINES,
+  PLAN_TIERS,
   PROPERTY_TYPES,
   ROLES,
   USER_INTENTS,
@@ -80,6 +82,22 @@ const userSchema = new mongoose.Schema(
       reviewedAt: { type: Date, default: null },
       note: { type: String, trim: true, maxlength: 300, default: '' },
     },
+    plan: {
+      tier: { type: String, enum: ALL_PLAN_TIERS, default: PLAN_TIERS.FREE },
+      startedAt: { type: Date, default: null },
+      expiresAt: { type: Date, default: null, index: true },
+      assignedBy: {
+        type: String,
+        enum: ['system', 'admin', 'payment'],
+        default: 'system',
+      },
+      note: { type: String, trim: true, maxlength: 300, default: '' },
+    },
+    // 1 layout request (max 100 plots) once per account lifetime
+    layoutUsedAt: { type: Date, default: null },
+    // Atomic per-seller mutex fields for simultaneous active-listing quota checks
+    quotaLockUntil: { type: Date, default: null, select: false },
+    quotaLockToken: { type: String, default: null, select: false },
     isActive: { type: Boolean, default: true },
     isBlocked: { type: Boolean, default: false },
     blockedReason: { type: String, trim: true, default: '' },
@@ -94,6 +112,8 @@ userSchema.set('toJSON', {
     delete ret._id;
     delete ret.__v;
     delete ret.passwordHash;
+    delete ret.quotaLockUntil;
+    delete ret.quotaLockToken;
     return ret;
   },
 });

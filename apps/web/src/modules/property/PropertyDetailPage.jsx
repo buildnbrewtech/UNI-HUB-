@@ -188,7 +188,10 @@ export default function PropertyDetailPage() {
 
       <div className="page-header">
         <div>
-          <h1>{property.title}</h1>
+          <h1>
+            {property.title}{' '}
+            {property.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}
+          </h1>
           <p className="text-muted">
             Area: {property.locality}, {property.city} · Listed by verified {property.listedByRole}
           </p>

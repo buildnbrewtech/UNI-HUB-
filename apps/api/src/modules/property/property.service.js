@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import {
+  ACTIVE_PROPERTY_STATUSES,
+  ALL_PROPERTY_STATUSES,
   CONSENT_TERMS_VERSION,
   FILE_CATEGORIES,
   MAX_COMPARE_PROPERTIES,
@@ -8,6 +10,7 @@ import {
   REPORT_STATUS,
   ROLES,
   VERIFICATION_STATUS,
+  isPremiumPlanActive,
   validateAdminDecision,
   validateProperty,
   validateReportInput,
@@ -21,6 +24,7 @@ import {
   doesPropertyMatchUserPrefs,
   notificationService,
 } from '../../core/notifications/index.js';
+import { plansService } from '../../core/plans/index.js';
 import { usersService } from '../../core/users/index.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { Property } from './property.model.js';
@@ -28,7 +32,7 @@ import { PropertyReport } from './report.model.js';
 import { Shortlist } from './shortlist.model.js';
 
 const OWNER_POPULATE =
-  'name email phone roles mobileVerified identityVerification isBlocked isActive';
+  'name email phone roles mobileVerified identityVerification plan layoutUsedAt isBlocked isActive';
 const MEDIA_POPULATE = 'category visibility originalName mimeType sizeBytes moderationStatus';
 
 const isAdmin = (user) => Boolean(user?.roles?.includes(ROLES.ADMIN));
@@ -63,6 +67,25 @@ function computeDuplicateFingerprint(doc) {
     exact,
   ].join('|');
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
+}
+
+function isSponsoredProperty(property) {
+  return Boolean(property?.owner && isPremiumPlanActive(property.owner.plan));
+}
+
+async function countSellerActiveListings(sellerId) {
+  await Property.updateMany(
+    {
+      owner: sellerId,
+      status: PROPERTY_STATUS.LIVE,
+      expiresAt: { $ne: null, $lte: new Date() },
+    },
+    { $set: { status: PROPERTY_STATUS.EXPIRED } },
+  );
+  return Property.countDocuments({
+    owner: sellerId,
+    status: { $in: ACTIVE_PROPERTY_STATUSES },
+  });
 }
 
 function isPubliclyVisible(property) {
@@ -123,6 +146,7 @@ export function serializeProperty(property, viewer = null) {
     facing: property.facing,
     listedByRole: property.listedByRole,
     status: property.status,
+    isSponsored: isSponsoredProperty(property),
     verificationBadges: {
       mobile: Boolean(ownerDoc?.mobileVerified),
       identity: ownerDoc?.identityVerification?.status === VERIFICATION_STATUS.VERIFIED,
@@ -389,37 +413,47 @@ export const propertyService = {
     const draftDoc = { ...fields, ...resolvedFiles };
     const { fingerprint, flagged } = await checkDuplicateFlag(draftDoc);
 
-    const now = new Date();
-    const created = await Property.create({
-      ...draftDoc,
-      owner: sellerId,
-      listedByRole,
-      status: isDraft ? PROPERTY_STATUS.DRAFT : PROPERTY_STATUS.PENDING,
-      sellerConsent: !isDraft
-        ? {
-            accepted: true,
-            acceptedAt: now,
-            termsVersion: CONSENT_TERMS_VERSION,
-            withdrawnAt: null,
-          }
-        : {
-            accepted: false,
-            acceptedAt: null,
-            termsVersion: '',
-            withdrawnAt: null,
+    const persistListing = async () => {
+      const now = new Date();
+      return Property.create({
+        ...draftDoc,
+        owner: sellerId,
+        listedByRole,
+        status: isDraft ? PROPERTY_STATUS.DRAFT : PROPERTY_STATUS.PENDING,
+        sellerConsent: !isDraft
+          ? {
+              accepted: true,
+              acceptedAt: now,
+              termsVersion: CONSENT_TERMS_VERSION,
+              withdrawnAt: null,
+            }
+          : {
+              accepted: false,
+              acceptedAt: null,
+              termsVersion: '',
+              withdrawnAt: null,
+            },
+        isHiddenByConsent: false,
+        verification: {
+          documents: {
+            status: resolvedFiles.ownershipDocs?.length
+              ? VERIFICATION_STATUS.PENDING
+              : VERIFICATION_STATUS.NONE,
           },
-      isHiddenByConsent: false,
-      verification: {
-        documents: {
-          status: resolvedFiles.ownershipDocs?.length
-            ? VERIFICATION_STATUS.PENDING
-            : VERIFICATION_STATUS.NONE,
+          siteVisit: { status: VERIFICATION_STATUS.NONE },
         },
-        siteVisit: { status: VERIFICATION_STATUS.NONE },
-      },
-      duplicateFingerprint: fingerprint,
-      duplicateFlagged: flagged,
-    });
+        duplicateFingerprint: fingerprint,
+        duplicateFlagged: flagged,
+      });
+    };
+
+    const created = isDraft
+      ? await persistListing()
+      : await plansService.withSellerActiveSlot(
+          sellerId,
+          countSellerActiveListings,
+          persistListing,
+        );
 
     const populated = await populatePropertyQuery(Property.findById(created._id));
     return serializeProperty(populated, user);
@@ -504,8 +538,18 @@ export const propertyService = {
       property.duplicateFlagged = flagged;
     }
 
+    const entersActiveSlot =
+      !isAdmin(user) &&
+      submittingNow &&
+      !ACTIVE_PROPERTY_STATUSES.includes(property.status);
+
     if (!isAdmin(user)) {
-      if (submittingNow && [PROPERTY_STATUS.DRAFT, PROPERTY_STATUS.REJECTED, PROPERTY_STATUS.EXPIRED].includes(property.status)) {
+      if (
+        submittingNow &&
+        [PROPERTY_STATUS.DRAFT, PROPERTY_STATUS.REJECTED, PROPERTY_STATUS.EXPIRED].includes(
+          property.status,
+        )
+      ) {
         property.status = PROPERTY_STATUS.PENDING;
         property.rejectionReason = '';
       } else if (
@@ -521,7 +565,15 @@ export const propertyService = {
       }
     }
 
-    await property.save();
+    if (entersActiveSlot) {
+      await plansService.withSellerActiveSlot(
+        ownerIdOf(property),
+        countSellerActiveListings,
+        () => property.save(),
+      );
+    } else {
+      await property.save();
+    }
     const refreshed = await populatePropertyQuery(Property.findById(property._id));
     return serializeProperty(refreshed, user);
   },
@@ -616,11 +668,26 @@ export const propertyService = {
       throw ApiError.badRequest('Contact-sharing consent is required to reconfirm a listing');
     }
 
-    const now = new Date();
-    property.status = PROPERTY_STATUS.LIVE;
-    property.lastConfirmedAt = now;
-    property.expiresAt = new Date(now.getTime() + env.reconfirmIntervalDays * 24 * 60 * 60 * 1000);
-    await property.save();
+    const wasInactive = !ACTIVE_PROPERTY_STATUSES.includes(property.status);
+    const saveReconfirm = async () => {
+      const now = new Date();
+      property.status = PROPERTY_STATUS.LIVE;
+      property.lastConfirmedAt = now;
+      property.expiresAt = new Date(
+        now.getTime() + env.reconfirmIntervalDays * 24 * 60 * 60 * 1000,
+      );
+      await property.save();
+    };
+
+    if (wasInactive) {
+      await plansService.withSellerActiveSlot(
+        user.id,
+        countSellerActiveListings,
+        saveReconfirm,
+      );
+    } else {
+      await saveReconfirm();
+    }
 
     await auditService.record({
       actor: user,
@@ -676,7 +743,9 @@ export const propertyService = {
     const pageSize = Math.min(50, Math.max(1, Number(query.limit) || 12));
 
     const docs = await populatePropertyQuery(Property.find(filter).sort(sortObj));
-    const visibleDocs = docs.filter(isPubliclyVisible);
+    const visibleDocs = docs
+      .filter(isPubliclyVisible)
+      .sort((a, b) => Number(isSponsoredProperty(b)) - Number(isSponsoredProperty(a)));
     const total = visibleDocs.length;
     const paged = visibleDocs
       .slice((pageNum - 1) * pageSize, pageNum * pageSize)
@@ -704,6 +773,7 @@ export const propertyService = {
 
     return docs
       .filter((p) => isPubliclyVisible(p) && doesPropertyMatchUserPrefs(p, prefs))
+      .sort((a, b) => Number(isSponsoredProperty(b)) - Number(isSponsoredProperty(a)))
       .slice(0, 30)
       .map((p) => serializeProperty(p, null));
   },
@@ -734,6 +804,10 @@ export const propertyService = {
       throw ApiError.notFound('Property not found');
     }
 
+    if (!privileged) {
+      await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
+    }
+
     // Never expose privileged fields unless explicitly requested by owner or admin
     return serializeProperty(property, privileged ? viewer : null);
   },
@@ -743,11 +817,103 @@ export const propertyService = {
     const property = await populatePropertyQuery(Property.findOne({ shareSlug: slug }));
     if (!property) throw ApiError.notFound('Shared property link is invalid or unavailable');
 
+    const privileged = isOwner(viewer, property) || isAdmin(viewer);
     // Share links strictly return public representation (even before paid unlock)
-    if (!isPubliclyVisible(property) && !isOwner(viewer, property) && !isAdmin(viewer)) {
+    if (!isPubliclyVisible(property) && !privileged) {
       throw ApiError.notFound('Shared property link is invalid or unavailable');
     }
+    if (!privileged) {
+      await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
+    }
     return serializeProperty(property, null);
+  },
+
+  async getSellerPlanUsage(user) {
+    await this.expireStaleListings();
+    const grouped = await Property.aggregate([
+      { $match: { owner: user._id } },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]);
+
+    const statusCounts = Object.fromEntries(ALL_PROPERTY_STATUSES.map((s) => [s, 0]));
+    for (const row of grouped) {
+      if (statusCounts[row._id] !== undefined) statusCounts[row._id] = row.count;
+    }
+
+    const activeCount = ACTIVE_PROPERTY_STATUSES.reduce(
+      (sum, st) => sum + (statusCounts[st] || 0),
+      0,
+    );
+
+    return {
+      ...plansService.buildPlanSnapshot(user, activeCount),
+      statusCounts,
+    };
+  },
+
+  async getSellerAnalytics(user) {
+    plansService.assertSellerFeature(user, 'analyticsAccess', 'Seller analytics');
+    await this.expireStaleListings();
+
+    const listings = await Property.find({ owner: user.id }).sort({ createdAt: -1 });
+    const propIds = listings.map((p) => p._id);
+
+    const [shortlistRows, leadsByProp] = await Promise.all([
+      propIds.length
+        ? Shortlist.aggregate([
+            { $match: { property: { $in: propIds } } },
+            { $group: { _id: '$property', count: { $sum: 1 } } },
+          ])
+        : [],
+      leadsService.summarizeByProperties(propIds),
+    ]);
+
+    const shortlistMap = new Map(shortlistRows.map((r) => [String(r._id), r.count]));
+    const sponsored = isPremiumPlanActive(user.plan);
+
+    let totalViews = 0;
+    let totalShortlists = 0;
+    let totalEnquiries = 0;
+    let totalSiteVisits = 0;
+    let activeListings = 0;
+
+    const perListing = listings.map((p) => {
+      const pid = String(p._id);
+      const views = p.viewsCount || 0;
+      const shortlists = shortlistMap.get(pid) || 0;
+      const leadStats = leadsByProp.get(pid) || { enquiries: 0, siteVisits: 0 };
+
+      totalViews += views;
+      totalShortlists += shortlists;
+      totalEnquiries += leadStats.enquiries;
+      totalSiteVisits += leadStats.siteVisits;
+      if (ACTIVE_PROPERTY_STATUSES.includes(p.status)) activeListings += 1;
+
+      return {
+        id: pid,
+        title: p.title,
+        city: p.city,
+        locality: p.locality,
+        status: p.status,
+        isSponsored: sponsored && p.status === PROPERTY_STATUS.LIVE,
+        views,
+        shortlists,
+        enquiries: leadStats.enquiries,
+        siteVisits: leadStats.siteVisits,
+      };
+    });
+
+    return {
+      totals: {
+        totalListings: listings.length,
+        activeListings,
+        totalViews,
+        totalShortlists,
+        totalEnquiries,
+        totalSiteVisits,
+      },
+      listings: perListing,
+    };
   },
 
   async listByOwner(user, { status } = {}) {
@@ -854,27 +1020,39 @@ export const propertyService = {
         );
       }
 
-      property.status = PROPERTY_STATUS.LIVE;
-      property.rejectionReason = '';
-      property.isReapproval = false;
-      property.changedFields = [];
-      property.reviewedBy = admin.id;
-      property.reviewedAt = now;
-      property.lastConfirmedAt = now;
-      property.expiresAt = new Date(
-        now.getTime() + env.reconfirmIntervalDays * 24 * 60 * 60 * 1000,
-      );
+      const wasInactive = !ACTIVE_PROPERTY_STATUSES.includes(property.status);
+      const persistApproval = async () => {
+        property.status = PROPERTY_STATUS.LIVE;
+        property.rejectionReason = '';
+        property.isReapproval = false;
+        property.changedFields = [];
+        property.reviewedBy = admin.id;
+        property.reviewedAt = now;
+        property.lastConfirmedAt = now;
+        property.expiresAt = new Date(
+          now.getTime() + env.reconfirmIntervalDays * 24 * 60 * 60 * 1000,
+        );
 
-      // Approve attached photos and brochure unless admin explicitly opted out
-      if (body.approveMedia !== false) {
-        const mediaIds = [
-          ...(property.photos || []).map((f) => f._id ?? f),
-          ...(property.brochure ? [property.brochure._id ?? property.brochure] : []),
-        ];
-        await filesService.setModerationStatus(mediaIds, admin, MODERATION_STATUS.APPROVED);
+        if (body.approveMedia !== false) {
+          const mediaIds = [
+            ...(property.photos || []).map((f) => f._id ?? f),
+            ...(property.brochure ? [property.brochure._id ?? property.brochure] : []),
+          ];
+          await filesService.setModerationStatus(mediaIds, admin, MODERATION_STATUS.APPROVED);
+        }
+
+        await property.save();
+      };
+
+      if (wasInactive) {
+        await plansService.withSellerActiveSlot(
+          ownerIdOf(property),
+          countSellerActiveListings,
+          persistApproval,
+        );
+      } else {
+        await persistApproval();
       }
-
-      await property.save();
 
       await notificationService.create({
         userId: ownerIdOf(property),

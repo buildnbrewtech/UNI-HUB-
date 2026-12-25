@@ -12,10 +12,11 @@ export default function PropertyCard({ property, compareSelected = false, onTogg
           {image ? <img src={image} alt={property.title} loading="lazy" /> : <span>No photo</span>}
         </div>
         <div className="property-body">
-          <div className="property-meta-top">
+          <div className="property-meta-top row-between">
             <span className="tag">
               {property.type} · for {property.listingType} · by {property.listedByRole}
             </span>
+            {property.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}
           </div>
           <h3>{property.title}</h3>
           <p className="text-muted">

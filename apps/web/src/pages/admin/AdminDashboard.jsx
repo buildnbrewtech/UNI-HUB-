@@ -2,29 +2,41 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   MODERATION_STATUS,
+  PLANS,
+  PLAN_TIERS,
   PROPERTY_STATUS,
   REPORT_STATUS,
   VERIFICATION_STATUS,
+  isPremiumPlanActive,
 } from '@uniihub/shared';
 import {
   adminUsersApi,
   auditApi,
   filesApi,
+  plansApi,
   verificationApi,
 } from '../../lib/coreApi.js';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
 
+function defaultThirtyDaysIsoDate() {
+  const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+  return d.toISOString().slice(0, 10);
+}
+
 export default function AdminDashboard() {
   const [tab, setTab] = useState('listings');
   const [queue, setQueue] = useState(null);
   const [identityQueue, setIdentityQueue] = useState(null);
   const [users, setUsers] = useState(null);
+  const [sellers, setSellers] = useState(null);
   const [duplicates, setDuplicates] = useState(null);
   const [reports, setReports] = useState(null);
   const [logs, setLogs] = useState(null);
   const [rejectNotes, setRejectNotes] = useState({});
+  const [planDates, setPlanDates] = useState({});
+  const [planNotes, setPlanNotes] = useState({});
   const [error, setError] = useState(null);
   const [info, setInfo] = useState('');
   const [busyId, setBusyId] = useState('');
@@ -35,14 +47,16 @@ export default function AdminDashboard() {
       propertyApi.adminListQueue('pending'),
       verificationApi.adminListIdentity('pending'),
       adminUsersApi.list(),
+      plansApi.adminListSellers(),
       propertyApi.adminListDuplicates(),
       propertyApi.adminListReports('open'),
       auditApi.list({ limit: 80 }),
     ])
-      .then(([q, idQ, u, dup, rep, aud]) => {
+      .then(([q, idQ, u, sel, dup, rep, aud]) => {
         setQueue(q);
         setIdentityQueue(idQ);
         setUsers(u);
+        setSellers(sel);
         setDuplicates(dup);
         setReports(rep);
         setLogs(aud);
@@ -82,8 +96,8 @@ export default function AdminDashboard() {
         <div>
           <h1>Admin control center</h1>
           <p className="text-muted">
-            Verifications, listing approvals & re-approvals, account blocking, duplicates, reports,
-            and activity logs.
+            Verifications, listing approvals, plans, account blocking, duplicates, reports, and
+            activity logs.
           </p>
         </div>
         <button
@@ -91,13 +105,10 @@ export default function AdminDashboard() {
           className="btn btn-sm btn-outline"
           disabled={busyId === 'sweep'}
           onClick={() =>
-            runAction(
-              'sweep',
-              async () => {
-                const res = await propertyApi.adminExpireSweep();
-                setInfo(`15-day expiry sweep complete (${res.expiredCount} expired).`);
-              },
-            )
+            runAction('sweep', async () => {
+              const res = await propertyApi.adminExpireSweep();
+              setInfo(`15-day expiry sweep complete (${res.expiredCount} expired).`);
+            })
           }
         >
           Run 15-day expiry sweep
@@ -118,6 +129,13 @@ export default function AdminDashboard() {
           onClick={() => setTab('verifications')}
         >
           KYC / Identity ({identityQueue?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'plans' ? 'active' : ''}`}
+          onClick={() => setTab('plans')}
+        >
+          Plans ({sellers?.length ?? 0})
         </button>
         <button
           type="button"
@@ -162,6 +180,7 @@ export default function AdminDashboard() {
                 <div>
                   <h3>
                     <Link to={`/properties/${p.id}`}>{p.title}</Link>{' '}
+                    {p.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}{' '}
                     {p.isReapproval && <span className="badge badge-pending">Re-approval</span>}
                     {p.duplicateFlagged && (
                       <span className="badge badge-rejected">Potential Duplicate</span>
@@ -189,7 +208,6 @@ export default function AdminDashboard() {
                 </div>
               )}
 
-              {/* Uploaded Media & Private Ownership Docs */}
               <div className="row-actions">
                 {p.photos?.map((ph) => (
                   <span key={ph.id} className="chip">
@@ -231,7 +249,6 @@ export default function AdminDashboard() {
                 ))}
               </div>
 
-              {/* Property Document & Site Visit Checks */}
               <div className="row-actions">
                 <span className="text-muted">
                   Docs check: <strong>{p.verification?.documents?.status || 'none'}</strong>
@@ -356,6 +373,102 @@ export default function AdminDashboard() {
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === 'plans' && sellers && (
+        <div className="stack">
+          <div className="card row-between">
+            <div>
+              <strong>Shared Plan Rules (Owners & Brokers):</strong> Free ={' '}
+              {PLANS.free.maxActiveListings} active listings · Premium = ₹{PLANS.premium.priceInr} /{' '}
+              {PLANS.premium.durationDays}d, {PLANS.premium.maxActiveListings} active listings,
+              Sponsored priority, Analytics, CRM, {PLANS.premium.maxLifetimeLayouts} layout (max{' '}
+              {PLANS.premium.maxPlotsPerLayout} plots) once/account.
+            </div>
+          </div>
+
+          {sellers.length === 0 && <p>No owner or broker accounts registered yet.</p>}
+          {sellers.map((s) => {
+            const activePrem = isPremiumPlanActive(s.plan);
+            const expiredPrem = s.plan?.tier === PLAN_TIERS.PREMIUM && !activePrem;
+            const dateVal = planDates[s.id] || defaultThirtyDaysIsoDate();
+
+            return (
+              <div key={s.id} className="card stack-tight">
+                <div className="row-between">
+                  <div>
+                    <strong>{s.name}</strong> ({s.email} · {s.roles.join(', ')})
+                  </div>
+                  <div>
+                    {activePrem ? (
+                      <span className="badge badge-sponsored">
+                        Premium until {new Date(s.plan.expiresAt).toLocaleDateString()}
+                      </span>
+                    ) : expiredPrem ? (
+                      <span className="badge badge-expired">
+                        Expired ({new Date(s.plan.expiresAt).toLocaleDateString()}) → Free
+                      </span>
+                    ) : (
+                      <span className="badge badge-draft">Free</span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="filters">
+                  <input
+                    type="date"
+                    value={dateVal}
+                    onChange={(e) => setPlanDates({ ...planDates, [s.id]: e.target.value })}
+                  />
+                  <input
+                    placeholder="Admin note (optional)"
+                    value={planNotes[s.id] || ''}
+                    onChange={(e) => setPlanNotes({ ...planNotes, [s.id]: e.target.value })}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    disabled={busyId === `plan-${s.id}`}
+                    onClick={() =>
+                      runAction(
+                        `plan-${s.id}`,
+                        () =>
+                          plansApi.adminAssignPlan(s.id, {
+                            tier: PLAN_TIERS.PREMIUM,
+                            expiresAt: new Date(`${dateVal}T23:59:59.999Z`).toISOString(),
+                            note: planNotes[s.id] || '',
+                          }),
+                        `Assigned Premium to ${s.email}.`,
+                      )
+                    }
+                  >
+                    Assign Premium
+                  </button>
+                  {(activePrem || expiredPrem) && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline"
+                      disabled={busyId === `plan-${s.id}`}
+                      onClick={() =>
+                        runAction(
+                          `plan-${s.id}`,
+                          () =>
+                            plansApi.adminAssignPlan(s.id, {
+                              tier: PLAN_TIERS.FREE,
+                              note: planNotes[s.id] || 'Reverted to Free by admin',
+                            }),
+                          `Set ${s.email} to Free plan.`,
+                        )
+                      }
+                    >
+                      Set Free
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 

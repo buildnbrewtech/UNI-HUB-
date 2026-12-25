@@ -56,6 +56,16 @@ export const propertyController = {
     res.json({ success: true, data: items });
   },
 
+  async sellerPlanUsage(req, res) {
+    const data = await propertyService.getSellerPlanUsage(req.user);
+    res.json({ success: true, data });
+  },
+
+  async sellerAnalytics(req, res) {
+    const data = await propertyService.getSellerAnalytics(req.user);
+    res.json({ success: true, data });
+  },
+
   async listShortlist(req, res) {
     const items = await propertyService.listShortlist(req.user);
     res.json({ success: true, data: items });

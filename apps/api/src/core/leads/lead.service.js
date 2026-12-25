@@ -173,4 +173,19 @@ export const leadsService = {
 
     return serializeLeadForSeller(lead);
   },
+
+  async summarizeByProperties(propertyIds = []) {
+    const map = new Map();
+    if (!propertyIds.length) return map;
+
+    const docs = await Lead.find({ property: { $in: propertyIds } }).select('property kind');
+    for (const doc of docs) {
+      const key = String(doc.property);
+      const cur = map.get(key) || { enquiries: 0, siteVisits: 0 };
+      if (doc.kind === LEAD_KINDS.SITE_VISIT) cur.siteVisits += 1;
+      else cur.enquiries += 1;
+      map.set(key, cur);
+    }
+    return map;
+  },
 };

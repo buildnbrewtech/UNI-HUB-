@@ -14,6 +14,18 @@ propertyRouter.get('/shortlist', requireAuth, asyncHandler(c.listShortlist));
 propertyRouter.get('/share/:slug', optionalAuth, asyncHandler(c.getByShareSlug));
 
 // ---------- Seller (Owner & Broker) ----------
+propertyRouter.get(
+  '/seller/plan-usage',
+  requireAuth,
+  requireRole(...SELLER_ROLES),
+  asyncHandler(c.sellerPlanUsage),
+);
+propertyRouter.get(
+  '/seller/analytics',
+  requireAuth,
+  requireRole(...SELLER_ROLES),
+  asyncHandler(c.sellerAnalytics),
+);
 propertyRouter.get('/mine', requireAuth, requireRole(...SELLER_ROLES), asyncHandler(c.listMine));
 propertyRouter.post('/', requireAuth, requireRole(...SELLER_ROLES), asyncHandler(c.create));
 propertyRouter.patch(

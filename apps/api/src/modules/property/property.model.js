@@ -104,6 +104,7 @@ const propertySchema = new mongoose.Schema(
     duplicateFingerprint: { type: String, default: '', index: true },
     duplicateFlagged: { type: Boolean, default: false, index: true },
     duplicateClearedByAdmin: { type: Boolean, default: false },
+    viewsCount: { type: Number, default: 0, min: 0 },
   },
   { timestamps: true },
 );

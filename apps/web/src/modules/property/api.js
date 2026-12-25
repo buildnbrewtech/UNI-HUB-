@@ -8,6 +8,8 @@ export const propertyApi = {
   getByShareSlug: (slug) => api.get(`/properties/share/${slug}`),
 
   listMine: (status) => api.get('/properties/mine', status ? { status } : undefined),
+  sellerPlanUsage: () => api.get('/properties/seller/plan-usage'),
+  sellerAnalytics: () => api.get('/properties/seller/analytics'),
   create: (data) => api.post('/properties', data),
   update: (id, data) => api.patch(`/properties/${id}`, data),
   changeSellerStatus: (id, status) => api.patch(`/properties/${id}/seller-status`, { status }),

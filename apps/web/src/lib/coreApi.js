@@ -42,3 +42,10 @@ export const adminUsersApi = {
 export const auditApi = {
   list: (filters) => api.get('/audit', filters),
 };
+
+export const plansApi = {
+  getConfig: () => api.get('/plans/config'),
+  checkCrmAccess: () => api.get('/plans/crm-access'),
+  adminListSellers: () => api.get('/plans/admin/sellers'),
+  adminAssignPlan: (userId, payload) => api.patch(`/plans/admin/users/${userId}`, payload),
+};
