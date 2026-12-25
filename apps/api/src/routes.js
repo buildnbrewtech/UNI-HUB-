@@ -1,10 +1,15 @@
 import { Router } from 'express';
 import mongoose from 'mongoose';
+import { auditRouter } from './core/audit/index.js';
 import { authRouter } from './core/auth/index.js';
+import { filesRouter } from './core/files/index.js';
+import { leadsRouter } from './core/leads/index.js';
+import { notificationsRouter } from './core/notifications/index.js';
 import { usersRouter } from './core/users/index.js';
+import { verificationRouter } from './core/verification/index.js';
 import { propertyModule } from './modules/property/index.js';
 
-// Register business modules here. Events and Supply will be added later.
+// Register business modules here.
 const modules = [propertyModule];
 
 export const apiRouter = Router();
@@ -23,6 +28,11 @@ apiRouter.get('/health', (req, res) => {
 
 apiRouter.use('/auth', authRouter);
 apiRouter.use('/users', usersRouter);
+apiRouter.use('/files', filesRouter);
+apiRouter.use('/verification', verificationRouter);
+apiRouter.use('/leads', leadsRouter);
+apiRouter.use('/notifications', notificationsRouter);
+apiRouter.use('/audit', auditRouter);
 
 for (const mod of modules) {
   apiRouter.use(mod.basePath, mod.router);

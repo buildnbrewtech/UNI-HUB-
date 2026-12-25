@@ -1,74 +1,565 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PROPERTY_STATUS } from '@uniihub/shared';
+import {
+  MODERATION_STATUS,
+  PROPERTY_STATUS,
+  REPORT_STATUS,
+  VERIFICATION_STATUS,
+} from '@uniihub/shared';
+import {
+  adminUsersApi,
+  auditApi,
+  filesApi,
+  verificationApi,
+} from '../../lib/coreApi.js';
 import Loader from '../../components/Loader.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
-import { propertyApi, formatPrice } from '../../modules/property/index.js';
+import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
 
 export default function AdminDashboard() {
-  const [items, setItems] = useState(null);
+  const [tab, setTab] = useState('listings');
+  const [queue, setQueue] = useState(null);
+  const [identityQueue, setIdentityQueue] = useState(null);
+  const [users, setUsers] = useState(null);
+  const [duplicates, setDuplicates] = useState(null);
+  const [reports, setReports] = useState(null);
+  const [logs, setLogs] = useState(null);
+  const [rejectNotes, setRejectNotes] = useState({});
   const [error, setError] = useState(null);
-  const [busyId, setBusyId] = useState(null);
+  const [info, setInfo] = useState('');
+  const [busyId, setBusyId] = useState('');
 
-  const load = useCallback(() => {
+  const loadAll = useCallback(() => {
     setError(null);
-    propertyApi.listPending().then(setItems).catch(setError);
+    Promise.all([
+      propertyApi.adminListQueue('pending'),
+      verificationApi.adminListIdentity('pending'),
+      adminUsersApi.list(),
+      propertyApi.adminListDuplicates(),
+      propertyApi.adminListReports('open'),
+      auditApi.list({ limit: 80 }),
+    ])
+      .then(([q, idQ, u, dup, rep, aud]) => {
+        setQueue(q);
+        setIdentityQueue(idQ);
+        setUsers(u);
+        setDuplicates(dup);
+        setReports(rep);
+        setLogs(aud);
+      })
+      .catch(setError);
   }, []);
 
-  useEffect(load, [load]);
+  useEffect(loadAll, [loadAll]);
 
-  const review = async (id, status) => {
-    setBusyId(id);
+  const openPrivateDoc = async (fileId) => {
     try {
-      await propertyApi.setStatus(id, status);
-      setItems((list) => list.filter((p) => p.id !== id));
+      const link = await filesApi.getPrivateLink(fileId);
+      window.open(link.url, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      setError(err);
+    }
+  };
+
+  const runAction = async (key, fn, message = '') => {
+    setBusyId(key);
+    setError(null);
+    setInfo('');
+    try {
+      await fn();
+      if (message) setInfo(message);
+      loadAll();
     } catch (err) {
       setError(err);
     } finally {
-      setBusyId(null);
+      setBusyId('');
     }
   };
 
   return (
-    <>
-      <h1>Admin dashboard</h1>
-      <p className="text-muted">Listings waiting for approval. Only approved listings are public.</p>
+    <div className="stack">
+      <div className="page-header">
+        <div>
+          <h1>Admin control center</h1>
+          <p className="text-muted">
+            Verifications, listing approvals & re-approvals, account blocking, duplicates, reports,
+            and activity logs.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline"
+          disabled={busyId === 'sweep'}
+          onClick={() =>
+            runAction(
+              'sweep',
+              async () => {
+                const res = await propertyApi.adminExpireSweep();
+                setInfo(`15-day expiry sweep complete (${res.expiredCount} expired).`);
+              },
+            )
+          }
+        >
+          Run 15-day expiry sweep
+        </button>
+      </div>
+
+      <div className="tab-bar">
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'listings' ? 'active' : ''}`}
+          onClick={() => setTab('listings')}
+        >
+          Listings ({queue?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'verifications' ? 'active' : ''}`}
+          onClick={() => setTab('verifications')}
+        >
+          KYC / Identity ({identityQueue?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'users' ? 'active' : ''}`}
+          onClick={() => setTab('users')}
+        >
+          Accounts ({users?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'duplicates' ? 'active' : ''}`}
+          onClick={() => setTab('duplicates')}
+        >
+          Duplicates ({duplicates?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'reports' ? 'active' : ''}`}
+          onClick={() => setTab('reports')}
+        >
+          Reports ({reports?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'audit' ? 'active' : ''}`}
+          onClick={() => setTab('audit')}
+        >
+          Activity Logs
+        </button>
+      </div>
 
       <ErrorMessage error={error} />
-      {!items && !error && <Loader />}
-      {items?.length === 0 && <p>No pending listings. 🎉</p>}
+      {info && <div className="alert alert-success">{info}</div>}
+      {!queue && !error && <Loader />}
 
-      <div className="grid">
-        {items?.map((p) => (
-          <div key={p.id} className="card review-card">
-            <div>
-              <h3>
-                <Link to={`/properties/${p.id}`}>{p.title}</Link>
-              </h3>
+      {tab === 'listings' && queue && (
+        <div className="stack">
+          {queue.length === 0 && <p>No pending listings waiting for review.</p>}
+          {queue.map((p) => (
+            <div key={p.id} className="card stack-tight">
+              <div className="row-between">
+                <div>
+                  <h3>
+                    <Link to={`/properties/${p.id}`}>{p.title}</Link>{' '}
+                    {p.isReapproval && <span className="badge badge-pending">Re-approval</span>}
+                    {p.duplicateFlagged && (
+                      <span className="badge badge-rejected">Potential Duplicate</span>
+                    )}
+                  </h3>
+                  <small className="text-muted">
+                    {p.type} · {p.listingType} · {p.locality}, {p.city} ·{' '}
+                    {formatPrice(p.price, p.listingType)}
+                  </small>
+                </div>
+                <StatusBadge status={p.status} />
+              </div>
+
               <p className="text-muted">
-                {p.type} · {p.listingType} · {p.city} · {formatPrice(p.price, p.listingType)}
+                Exact address: {p.exactAddress} · Seller: {p.sellerAccount?.name} (
+                {p.sellerAccount?.email}, +91 {p.sellerAccount?.phone || 'N/A'}) · Consent:{' '}
+                {p.sellerConsent?.accepted
+                  ? `Yes (${p.sellerConsent.termsVersion})`
+                  : 'Missing'}
               </p>
-              <p className="text-muted">By {p.owner?.name || 'Unknown'} ({p.owner?.email})</p>
+
+              {p.changedFields?.length > 0 && (
+                <div className="alert alert-info">
+                  Changed fields requiring re-approval: <strong>{p.changedFields.join(', ')}</strong>
+                </div>
+              )}
+
+              {/* Uploaded Media & Private Ownership Docs */}
+              <div className="row-actions">
+                {p.photos?.map((ph) => (
+                  <span key={ph.id} className="chip">
+                    <a href={ph.url} target="_blank" rel="noopener noreferrer">
+                      Photo: {ph.originalName}
+                    </a>{' '}
+                    ({ph.moderationStatus})
+                    {ph.moderationStatus !== MODERATION_STATUS.REJECTED && (
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() =>
+                          runAction(ph.id, () =>
+                            filesApi.moderate(ph.id, MODERATION_STATUS.REJECTED, 'Rejected photo'),
+                          )
+                        }
+                      >
+                        Reject photo
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {p.brochure && (
+                  <span className="chip">
+                    <a href={p.brochure.url} target="_blank" rel="noopener noreferrer">
+                      Brochure: {p.brochure.originalName}
+                    </a>
+                  </span>
+                )}
+                {p.ownershipDocs?.map((doc) => (
+                  <button
+                    key={doc.id}
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => openPrivateDoc(doc.id)}
+                  >
+                    Private Ownership Doc: {doc.originalName}
+                  </button>
+                ))}
+              </div>
+
+              {/* Property Document & Site Visit Checks */}
+              <div className="row-actions">
+                <span className="text-muted">
+                  Docs check: <strong>{p.verification?.documents?.status || 'none'}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() =>
+                    runAction(`${p.id}-doc`, () =>
+                      propertyApi.adminVerifyCheck(p.id, {
+                        checkType: 'documents',
+                        status: VERIFICATION_STATUS.VERIFIED,
+                      }),
+                    )
+                  }
+                >
+                  Verify Docs
+                </button>
+                <span className="text-muted">
+                  Site visit: <strong>{p.verification?.siteVisit?.status || 'none'}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() =>
+                    runAction(`${p.id}-site`, () =>
+                      propertyApi.adminVerifyCheck(p.id, {
+                        checkType: 'siteVisit',
+                        status: VERIFICATION_STATUS.VERIFIED,
+                      }),
+                    )
+                  }
+                >
+                  Verify Site Visit
+                </button>
+              </div>
+
+              <div className="otp-row">
+                <input
+                  placeholder="Rejection reason (required if rejecting)"
+                  value={rejectNotes[p.id] || ''}
+                  onChange={(e) => setRejectNotes({ ...rejectNotes, [p.id]: e.target.value })}
+                />
+                <button
+                  type="button"
+                  className="btn btn-sm btn-success"
+                  disabled={busyId === p.id}
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminDecide(p.id, { status: PROPERTY_STATUS.LIVE }),
+                    )
+                  }
+                >
+                  Approve Live
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  disabled={busyId === p.id}
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminDecide(p.id, {
+                        status: PROPERTY_STATUS.REJECTED,
+                        reason: rejectNotes[p.id] || '',
+                      }),
+                    )
+                  }
+                >
+                  Reject
+                </button>
+              </div>
             </div>
-            <div className="review-actions">
-              <button
-                className="btn btn-sm btn-success"
-                disabled={busyId === p.id}
-                onClick={() => review(p.id, PROPERTY_STATUS.APPROVED)}
-              >
-                Approve
-              </button>
-              <button
-                className="btn btn-sm btn-danger"
-                disabled={busyId === p.id}
-                onClick={() => review(p.id, PROPERTY_STATUS.REJECTED)}
-              >
-                Reject
-              </button>
+          ))}
+        </div>
+      )}
+
+      {tab === 'verifications' && identityQueue && (
+        <div className="stack">
+          {identityQueue.length === 0 && <p>No pending identity documents.</p>}
+          {identityQueue.map((u) => (
+            <div key={u.id} className="card row-between">
+              <div>
+                <strong>{u.name}</strong> ({u.email} · +91 {u.phone || 'N/A'}) · Roles:{' '}
+                {u.roles.join(', ')}
+              </div>
+              <div className="row-actions">
+                {u.identityVerification?.documentFile && (
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => openPrivateDoc(u.identityVerification.documentFile)}
+                  >
+                    Open Private ID Doc
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm btn-success"
+                  onClick={() =>
+                    runAction(u.id, () =>
+                      verificationApi.adminReviewIdentity(u.id, VERIFICATION_STATUS.VERIFIED),
+                    )
+                  }
+                >
+                  Verify ID
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() =>
+                    runAction(u.id, () =>
+                      verificationApi.adminReviewIdentity(
+                        u.id,
+                        VERIFICATION_STATUS.REJECTED,
+                        'Unreadable document',
+                      ),
+                    )
+                  }
+                >
+                  Reject ID
+                </button>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
-    </>
+          ))}
+        </div>
+      )}
+
+      {tab === 'users' && users && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email / Mobile</th>
+                <th>Roles</th>
+                <th>Checks</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td>{u.name}</td>
+                  <td>
+                    {u.email}
+                    <br />
+                    <small className="text-muted">{u.phone ? `+91 ${u.phone}` : '—'}</small>
+                  </td>
+                  <td>{u.roles.join(', ')}</td>
+                  <td>
+                    Mobile: {u.mobileVerified ? '✓' : '✕'} · ID:{' '}
+                    {u.identityVerification?.status || 'none'}
+                  </td>
+                  <td>
+                    {u.isBlocked ? (
+                      <span className="badge badge-rejected">Blocked</span>
+                    ) : (
+                      <span className="badge badge-approved">Active</span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="row-actions">
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-outline"
+                        onClick={() =>
+                          runAction(`${u.id}-mob`, () =>
+                            verificationApi.adminReviewMobile(u.id, !u.mobileVerified),
+                          )
+                        }
+                      >
+                        {u.mobileVerified ? 'Revoke Mobile' : 'Verify Mobile'}
+                      </button>
+                      {!u.roles.includes('admin') && (
+                        <button
+                          type="button"
+                          className={`btn btn-sm ${u.isBlocked ? 'btn-success' : 'btn-danger'}`}
+                          onClick={() =>
+                            runAction(u.id, () =>
+                              adminUsersApi.setBlocked(
+                                u.id,
+                                !u.isBlocked,
+                                'Blocked by administrator',
+                              ),
+                            )
+                          }
+                        >
+                          {u.isBlocked ? 'Unblock' : 'Block'}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'duplicates' && duplicates && (
+        <div className="stack">
+          {duplicates.length === 0 && <p>No duplicate-flagged listings.</p>}
+          {duplicates.map((p) => (
+            <div key={p.id} className="card row-between">
+              <div>
+                <strong>{p.title}</strong> — {p.locality}, {p.city} ({p.exactAddress})
+              </div>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminResolveDuplicate(p.id, { action: 'clear' }),
+                    )
+                  }
+                >
+                  Not a duplicate
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminResolveDuplicate(p.id, {
+                        action: 'reject',
+                        reason: 'Duplicate property listing',
+                      }),
+                    )
+                  }
+                >
+                  Reject duplicate
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'reports' && reports && (
+        <div className="stack">
+          {reports.length === 0 && <p>No open fake-listing reports.</p>}
+          {reports.map((r) => (
+            <div key={r.id} className="card stack-tight">
+              <div className="row-between">
+                <strong>
+                  {r.reason.replace(/_/g, ' ')} — {r.property?.title || 'Deleted listing'}
+                </strong>
+                <small className="text-muted">Reported by {r.reporter?.email}</small>
+              </div>
+              <p>{r.details}</p>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm btn-outline"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.DISMISSED,
+                        note: 'Reviewed and dismissed',
+                      }),
+                    )
+                  }
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.RESOLVED,
+                        rejectListing: true,
+                        note: 'Listing removed after report review',
+                      }),
+                    )
+                  }
+                >
+                  Remove listing
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-danger"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.RESOLVED,
+                        rejectListing: true,
+                        blockSeller: true,
+                        note: 'Listing removed and seller blocked for fraud',
+                      }),
+                    )
+                  }
+                >
+                  Remove & block seller
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'audit' && logs && (
+        <div className="table-wrap">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Time</th>
+                <th>Action</th>
+                <th>Actor</th>
+                <th>Summary</th>
+              </tr>
+            </thead>
+            <tbody>
+              {logs.map((log) => (
+                <tr key={log.id}>
+                  <td>{new Date(log.createdAt).toLocaleString()}</td>
+                  <td><code>{log.action}</code></td>
+                  <td>{log.actor?.email || 'system'}</td>
+                  <td>{log.summary}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
   );
 }

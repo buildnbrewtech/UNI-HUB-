@@ -2,7 +2,6 @@ const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
 const CSRF_COOKIE = 'uniihub_csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
-// Clean up any legacy bearer token from the earlier scaffold.
 try {
   localStorage.removeItem('uniihub_token');
 } catch {
@@ -48,6 +47,7 @@ export class ApiRequestError extends Error {
 
 /**
  * Fetch wrapper using httpOnly session cookies + double-submit CSRF token.
+ * Supports both JSON payloads and multipart FormData uploads.
  */
 async function request(path, { method = 'GET', body, query } = {}) {
   const url = new URL(BASE_URL + path, window.location.origin);
@@ -57,8 +57,9 @@ async function request(path, { method = 'GET', body, query } = {}) {
     });
   }
 
+  const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
   const headers = { Accept: 'application/json' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
   if (!SAFE_METHODS.has(method)) {
     const csrf = await ensureCsrfToken();
     if (csrf) headers['X-CSRF-Token'] = csrf;
@@ -70,7 +71,12 @@ async function request(path, { method = 'GET', body, query } = {}) {
       method,
       credentials: 'include',
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body:
+        body === undefined
+          ? undefined
+          : isFormData
+            ? body
+            : JSON.stringify(body),
     });
   } catch {
     throw new ApiRequestError(0, 'Cannot reach the server. Is the API running?');
@@ -99,4 +105,5 @@ export const api = {
   post: (path, body) => request(path, { method: 'POST', body }),
   patch: (path, body) => request(path, { method: 'PATCH', body }),
   delete: (path) => request(path, { method: 'DELETE' }),
+  upload: (path, formData) => request(path, { method: 'POST', body: formData }),
 };

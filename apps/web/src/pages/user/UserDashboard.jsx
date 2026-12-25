@@ -1,29 +1,244 @@
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { MAX_COMPARE_PROPERTIES } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
+import Loader from '../../components/Loader.jsx';
+import ErrorMessage from '../../components/ErrorMessage.jsx';
+import { PropertyCard, formatPrice, propertyApi } from '../../modules/property/index.js';
 
 export default function UserDashboard() {
   const { user } = useAuth();
+  const [tab, setTab] = useState('matches');
+  const [matches, setMatches] = useState(null);
+  const [shortlist, setShortlist] = useState(null);
+  const [leads, setLeads] = useState(null);
+  const [notifs, setNotifs] = useState({ items: [], unreadCount: 0 });
+  const [compareIds, setCompareIds] = useState([]);
+  const [error, setError] = useState(null);
+
+  const loadAll = useCallback(() => {
+    setError(null);
+    Promise.all([
+      propertyApi.matches(),
+      propertyApi.listShortlist(),
+      leadsApi.listMine(),
+      notificationsApi.list(),
+    ])
+      .then(([m, s, l, n]) => {
+        setMatches(m);
+        setShortlist(s);
+        setLeads(l);
+        setNotifs(n);
+      })
+      .catch(setError);
+  }, []);
+
+  useEffect(loadAll, [loadAll]);
+
+  const toggleCompare = (id) => {
+    setCompareIds((prev) =>
+      prev.includes(id)
+        ? prev.filter((x) => x !== id)
+        : prev.length < MAX_COMPARE_PROPERTIES
+          ? [...prev, id]
+          : prev,
+    );
+  };
+
+  const removeShortlist = async (id) => {
+    await propertyApi.removeShortlist(id);
+    setShortlist((list) => list.filter((p) => p.id !== id));
+  };
+
+  const markAllRead = async () => {
+    await notificationsApi.markAllRead();
+    loadAll();
+  };
+
   return (
-    <>
-      <h1>Welcome, {user.name}</h1>
-      <p className="text-muted">This is your dashboard. More features are coming soon.</p>
-      <div className="grid grid-3">
-        <div className="card">
-          <h3>Browse properties</h3>
-          <p>See approved listings from verified brokers.</p>
-          <Link to="/properties" className="btn btn-sm">
-            Browse
+    <div className="stack">
+      <div className="page-header">
+        <div>
+          <h1>Welcome, {user.name}</h1>
+          <p className="text-muted">
+            Your matches, shortlisted homes, enquiries, site visits, and alerts.
+          </p>
+        </div>
+        <Link to="/properties" className="btn btn-sm">
+          Browse all properties
+        </Link>
+      </div>
+
+      <div className="tab-bar">
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'matches' ? 'active' : ''}`}
+          onClick={() => setTab('matches')}
+        >
+          Matches ({matches?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'shortlist' ? 'active' : ''}`}
+          onClick={() => setTab('shortlist')}
+        >
+          Shortlist ({shortlist?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'enquiries' ? 'active' : ''}`}
+          onClick={() => setTab('enquiries')}
+        >
+          Enquiries & Visits ({leads?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'alerts' ? 'active' : ''}`}
+          onClick={() => setTab('alerts')}
+        >
+          Alerts {notifs.unreadCount > 0 ? `(${notifs.unreadCount} new)` : ''}
+        </button>
+      </div>
+
+      {compareIds.length >= 2 && (
+        <div className="compare-bar card">
+          <span>{compareIds.length} selected for comparison</span>
+          <Link to={`/properties/compare?ids=${compareIds.join(',')}`} className="btn btn-sm">
+            Compare now
           </Link>
         </div>
-        <div className="card muted">
-          <h3>Saved properties</h3>
-          <p>Coming soon.</p>
+      )}
+
+      <ErrorMessage error={error} />
+      {!matches && !error && <Loader />}
+
+      {tab === 'matches' && matches && (
+        <div className="stack">
+          {matches.length === 0 ? (
+            <div className="card">
+              <p>
+                No matches yet. Update your{' '}
+                <Link to="/dashboard/profile">buyer/tenant preferences</Link> to get personalized
+                matches and instant alerts.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-3">
+              {matches.map((p) => (
+                <PropertyCard
+                  key={p.id}
+                  property={p}
+                  compareSelected={compareIds.includes(p.id)}
+                  onToggleCompare={toggleCompare}
+                />
+              ))}
+            </div>
+          )}
         </div>
-        <div className="card muted">
-          <h3>My enquiries</h3>
-          <p>Coming soon.</p>
+      )}
+
+      {tab === 'shortlist' && shortlist && (
+        <div className="stack">
+          {shortlist.length === 0 ? (
+            <p>You have no shortlisted properties yet.</p>
+          ) : (
+            <div className="grid grid-3">
+              {shortlist.map((p) => (
+                <div key={p.id} className="stack-tight">
+                  <PropertyCard
+                    property={p}
+                    compareSelected={compareIds.includes(p.id)}
+                    onToggleCompare={toggleCompare}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline"
+                    onClick={() => removeShortlist(p.id)}
+                  >
+                    Remove from shortlist
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </div>
-    </>
+      )}
+
+      {tab === 'enquiries' && leads && (
+        <div className="stack">
+          {leads.length === 0 ? (
+            <p>You have not sent any enquiries or site visit requests yet.</p>
+          ) : (
+            leads.map((l) => (
+              <div key={l.id} className="card stack-tight">
+                <div className="row-between">
+                  <strong>
+                    {l.property ? (
+                      <Link to={`/properties/${l.property.id}`}>{l.property.title}</Link>
+                    ) : (
+                      'Property'
+                    )}
+                  </strong>
+                  <span className="badge badge-pending">
+                    {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : 'Enquiry'}
+                  </span>
+                </div>
+                {l.property && (
+                  <small className="text-muted">
+                    {l.property.locality}, {l.property.city} ·{' '}
+                    {formatPrice(l.property.price, l.property.listingType)}
+                  </small>
+                )}
+                <p>{l.message}</p>
+                {l.preferredVisitDate && (
+                  <small className="text-muted">
+                    Requested visit: {new Date(l.preferredVisitDate).toLocaleDateString()}{' '}
+                    {l.preferredVisitSlot && `(${l.preferredVisitSlot})`}
+                  </small>
+                )}
+                {l.sellerReply && (
+                  <div className="alert alert-info">
+                    <strong>Seller reply:</strong> {l.sellerReply}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'alerts' && (
+        <div className="stack">
+          {notifs.unreadCount > 0 && (
+            <div>
+              <button type="button" className="btn btn-sm btn-outline" onClick={markAllRead}>
+                Mark all as read
+              </button>
+            </div>
+          )}
+          {notifs.items.length === 0 ? (
+            <p>No alerts or notifications yet.</p>
+          ) : (
+            notifs.items.map((n) => (
+              <div key={n.id} className={`card ${!n.readAt ? 'notif-unread' : ''}`}>
+                <div className="row-between">
+                  <strong>{n.title}</strong>
+                  <small className="text-muted">
+                    {new Date(n.createdAt).toLocaleDateString()}
+                  </small>
+                </div>
+                <p>{n.body}</p>
+                {n.link && (
+                  <Link to={n.link} className="btn btn-sm btn-outline">
+                    View
+                  </Link>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
   );
 }

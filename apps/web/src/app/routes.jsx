@@ -16,7 +16,12 @@ import ProfilePage from '../pages/account/ProfilePage.jsx';
 import UserDashboard from '../pages/user/UserDashboard.jsx';
 import BrokerDashboard from '../pages/broker/BrokerDashboard.jsx';
 import AdminDashboard from '../pages/admin/AdminDashboard.jsx';
-import { PropertyListPage, PropertyDetailPage, PropertyFormPage } from '../modules/property/index.js';
+import {
+  PropertyComparePage,
+  PropertyDetailPage,
+  PropertyFormPage,
+  PropertyListPage,
+} from '../modules/property/index.js';
 
 function DashboardHome() {
   const { user } = useAuth();
@@ -29,7 +34,9 @@ export default function AppRoutes() {
       <Route element={<PublicLayout />}>
         <Route index element={<HomePage />} />
         <Route path="properties" element={<PropertyListPage />} />
+        <Route path="properties/compare" element={<PropertyComparePage />} />
         <Route path="properties/:id" element={<PropertyDetailPage />} />
+        <Route path="s/:slug" element={<PropertyDetailPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="forgot-password" element={<ForgotPasswordPage />} />

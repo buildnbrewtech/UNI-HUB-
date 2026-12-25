@@ -1,0 +1,44 @@
+import { api } from './apiClient.js';
+
+export const filesApi = {
+  upload(file, category) {
+    const fd = new FormData();
+    fd.append('file', file);
+    fd.append('category', category);
+    return api.upload('/files/upload', fd);
+  },
+  getPrivateLink: (fileId) => api.post(`/files/private/${fileId}/link`, {}),
+  moderate: (fileId, status, note = '') =>
+    api.patch(`/files/${fileId}/moderation`, { status, note }),
+};
+
+export const verificationApi = {
+  submitIdentity: (fileId) => api.post('/verification/identity', { fileId }),
+  adminListIdentity: (status = 'pending') => api.get('/verification/admin/identity', { status }),
+  adminReviewIdentity: (userId, status, note = '') =>
+    api.patch(`/verification/admin/users/${userId}/identity`, { status, note }),
+  adminReviewMobile: (userId, mobileVerified, note = '') =>
+    api.patch(`/verification/admin/users/${userId}/mobile`, { mobileVerified, note }),
+};
+
+export const leadsApi = {
+  listMine: () => api.get('/leads/mine'),
+  listReceived: (propertyId) => api.get('/leads/received', propertyId ? { propertyId } : undefined),
+  respond: (leadId, payload) => api.patch(`/leads/${leadId}/respond`, payload),
+};
+
+export const notificationsApi = {
+  list: () => api.get('/notifications'),
+  markRead: (id) => api.patch(`/notifications/${id}/read`, {}),
+  markAllRead: () => api.post('/notifications/read-all', {}),
+};
+
+export const adminUsersApi = {
+  list: () => api.get('/users'),
+  setBlocked: (userId, isBlocked, reason = '') =>
+    api.patch(`/users/${userId}/block`, { isBlocked, reason }),
+};
+
+export const auditApi = {
+  list: (filters) => api.get('/audit', filters),
+};

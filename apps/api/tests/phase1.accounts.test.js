@@ -74,7 +74,8 @@ describe('Phase 1 — Accounts (Roles, Mobile OTP, Cookie+CSRF Auth, Preferences
   let baseUrl;
 
   before(async () => {
-    const uri = process.env.TEST_MONGODB_URI || process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/uniihub_test_p1';
+    const host = process.env.TEST_MONGO_HOST || 'mongodb://127.0.0.1:27017';
+    const uri = process.env.TEST_MONGODB_URI_P1 || `${host}/uniihub_test_p1`;
     await connectDB(uri);
     await mongoose.connection.db.dropDatabase();
 
@@ -256,7 +257,9 @@ describe('Phase 1 — Accounts (Roles, Mobile OTP, Cookie+CSRF Auth, Preferences
         listingType: 'sale',
         price: 6500000,
         city: 'Pune',
-        address: 'Kothrud',
+        locality: 'Kothrud',
+        exactAddress: 'Plot 12, Karve Road, Kothrud',
+        consentAccepted: true,
       },
     });
     assert.equal(createProp.status, 201);

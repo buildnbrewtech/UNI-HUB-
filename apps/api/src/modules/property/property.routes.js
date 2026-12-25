@@ -1,50 +1,102 @@
 import { Router } from 'express';
 import { ROLES, SELLER_ROLES } from '@uniihub/shared';
-import { requireAuth, optionalAuth } from '../../middleware/auth.js';
+import { optionalAuth, requireAuth } from '../../middleware/auth.js';
 import { requireRole } from '../../middleware/roles.js';
-import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { propertyController as c } from './property.controller.js';
-import {
-  createPropertyRules,
-  updatePropertyRules,
-  propertyStatusRules,
-} from './property.validation.js';
 
 export const propertyRouter = Router();
 
-// Seller (Owner or Broker)
+// ---------- User discovery, shortlist, compare, share ----------
+propertyRouter.get('/matches', requireAuth, asyncHandler(c.listMatches));
+propertyRouter.get('/compare', asyncHandler(c.compare));
+propertyRouter.get('/shortlist', requireAuth, asyncHandler(c.listShortlist));
+propertyRouter.get('/share/:slug', optionalAuth, asyncHandler(c.getByShareSlug));
+
+// ---------- Seller (Owner & Broker) ----------
 propertyRouter.get('/mine', requireAuth, requireRole(...SELLER_ROLES), asyncHandler(c.listMine));
-propertyRouter.post(
-  '/',
-  requireAuth,
-  requireRole(...SELLER_ROLES),
-  validate(createPropertyRules),
-  asyncHandler(c.create),
-);
+propertyRouter.post('/', requireAuth, requireRole(...SELLER_ROLES), asyncHandler(c.create));
 propertyRouter.patch(
   '/:id',
   requireAuth,
   requireRole(...SELLER_ROLES, ROLES.ADMIN),
-  validate(updatePropertyRules),
   asyncHandler(c.update),
 );
+propertyRouter.patch(
+  '/:id/seller-status',
+  requireAuth,
+  requireRole(...SELLER_ROLES),
+  asyncHandler(c.changeSellerStatus),
+);
+propertyRouter.post(
+  '/:id/withdraw-consent',
+  requireAuth,
+  requireRole(...SELLER_ROLES),
+  asyncHandler(c.withdrawConsent),
+);
+propertyRouter.post(
+  '/:id/reconfirm',
+  requireAuth,
+  requireRole(...SELLER_ROLES),
+  asyncHandler(c.reconfirm),
+);
 
-// Admin
+// ---------- Admin moderation, checks, expiry, duplicates, reports ----------
 propertyRouter.get(
   '/admin/pending',
   requireAuth,
   requireRole(ROLES.ADMIN),
-  asyncHandler(c.listPending),
+  asyncHandler(c.adminListQueue),
+);
+propertyRouter.post(
+  '/admin/expire-sweep',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminExpireSweep),
+);
+propertyRouter.get(
+  '/admin/duplicates',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminListDuplicates),
+);
+propertyRouter.patch(
+  '/admin/duplicates/:id',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminResolveDuplicate),
+);
+propertyRouter.get(
+  '/admin/reports',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminListReports),
+);
+propertyRouter.patch(
+  '/admin/reports/:reportId',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminResolveReport),
 );
 propertyRouter.patch(
   '/:id/status',
   requireAuth,
   requireRole(ROLES.ADMIN),
-  validate(propertyStatusRules),
-  asyncHandler(c.setStatus),
+  asyncHandler(c.adminDecide),
+);
+propertyRouter.patch(
+  '/:id/verification',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(c.adminVerifyCheck),
 );
 
-// Public
+// ---------- Logged-in user interactions on a property ----------
+propertyRouter.post('/:id/shortlist', requireAuth, asyncHandler(c.addShortlist));
+propertyRouter.delete('/:id/shortlist', requireAuth, asyncHandler(c.removeShortlist));
+propertyRouter.post('/:id/enquiries', requireAuth, asyncHandler(c.createLead));
+propertyRouter.post('/:id/reports', requireAuth, asyncHandler(c.createReport));
+
+// ---------- Public list & detail ----------
 propertyRouter.get('/', asyncHandler(c.listPublic));
 propertyRouter.get('/:id', optionalAuth, asyncHandler(c.getById));

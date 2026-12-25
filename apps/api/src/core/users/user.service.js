@@ -1,5 +1,6 @@
 import { ROLES, isValidEmail, normalizePhone, validatePreferences } from '@uniihub/shared';
 import { ApiError } from '../../utils/ApiError.js';
+import { auditService } from '../audit/audit.service.js';
 import { User } from './user.model.js';
 
 function cleanStringList(list = []) {
@@ -153,5 +154,32 @@ export const usersService = {
 
   list() {
     return User.find().sort({ createdAt: -1 }).limit(100);
+  },
+
+  async setBlockedStatus(admin, targetUserId, { isBlocked, reason = '' }) {
+    if (typeof isBlocked !== 'boolean') {
+      throw ApiError.badRequest('isBlocked boolean is required');
+    }
+    if (admin.id === String(targetUserId)) {
+      throw ApiError.badRequest('You cannot block your own admin account');
+    }
+    const user = await User.findById(targetUserId);
+    if (!user) throw ApiError.notFound('User not found');
+
+    user.isBlocked = isBlocked;
+    user.blockedReason = isBlocked ? String(reason || 'Blocked by administrator').trim() : '';
+    user.blockedAt = isBlocked ? new Date() : null;
+    await user.save();
+
+    await auditService.record({
+      actor: admin,
+      action: isBlocked ? 'user.blocked' : 'user.unblocked',
+      targetType: 'User',
+      targetId: user.id,
+      summary: `${isBlocked ? 'Blocked' : 'Unblocked'} account ${user.email}`,
+      metadata: { reason: user.blockedReason },
+    });
+
+    return user;
   },
 };

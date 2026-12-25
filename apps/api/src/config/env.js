@@ -3,10 +3,11 @@ import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '../../../../');
 
 // Load apps/api/.env first, then fall back to a root .env if present.
 dotenv.config({ path: path.resolve(__dirname, '../../.env') });
-dotenv.config({ path: path.resolve(__dirname, '../../../../.env') });
+dotenv.config({ path: path.resolve(repoRoot, '.env') });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProduction = nodeEnv === 'production';
@@ -20,6 +21,10 @@ function required(name, devFallback) {
   }
   throw new Error(`Missing required environment variable: ${name}`);
 }
+
+const cloudinaryCloudName = process.env.CLOUDINARY_CLOUD_NAME || '';
+const cloudinaryApiKey = process.env.CLOUDINARY_API_KEY || '';
+const cloudinaryApiSecret = process.env.CLOUDINARY_API_SECRET || '';
 
 export const env = {
   nodeEnv,
@@ -41,4 +46,18 @@ export const env = {
   otpDevEcho: !isProduction && process.env.OTP_DEV_ECHO !== 'false',
   smsWebhookUrl: process.env.SMS_WEBHOOK_URL || '',
   smsApiKey: process.env.SMS_API_KEY || '',
+  cloudinary: {
+    cloudName: cloudinaryCloudName,
+    apiKey: cloudinaryApiKey,
+    apiSecret: cloudinaryApiSecret,
+    enabled: Boolean(cloudinaryCloudName && cloudinaryApiKey && cloudinaryApiSecret),
+  },
+  privateStorageDir: path.resolve(
+    process.env.PRIVATE_STORAGE_DIR || path.join(repoRoot, 'storage', 'private'),
+  ),
+  cloudinaryStagingDir: path.resolve(
+    process.env.CLOUDINARY_STAGING_DIR || path.join(repoRoot, 'storage', 'cloudinary-staging'),
+  ),
+  privateLinkTtlSeconds: Number(process.env.PRIVATE_LINK_TTL_SECONDS) || 120,
+  reconfirmIntervalDays: Number(process.env.RECONFIRM_INTERVAL_DAYS) || 15,
 };

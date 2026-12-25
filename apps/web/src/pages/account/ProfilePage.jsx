@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ALERT_FREQUENCIES,
   CONTACT_WINDOWS,
+  FILE_CATEGORIES,
   FURNISHING_PREFERENCES,
   OTP_PURPOSES,
   OWNER_TIMELINES,
@@ -13,6 +14,7 @@ import {
   validateProfileUpdate,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { filesApi, verificationApi } from '../../lib/coreApi.js';
 import { homeDashboardFor } from '../../lib/dashboard.js';
 import FormField from '../../components/FormField.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
@@ -55,10 +57,13 @@ function TypeCheckboxes({ selected = [], onToggle, error }) {
 }
 
 export default function ProfilePage() {
-  const { user, updateProfile, updatePreferences, hasRole } = useAuth();
+  const { user, updateProfile, updatePreferences, refreshUser, hasRole } = useAuth();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isOnboarding = searchParams.get('onboarding') === '1';
+  const [kycBusy, setKycBusy] = useState(false);
+  const [kycMsg, setKycMsg] = useState('');
+  const [kycErr, setKycErr] = useState(null);
 
   const [profile, setProfile] = useState({
     name: user.name || '',
@@ -558,6 +563,72 @@ export default function ProfilePage() {
             </button>
           </div>
         </form>
+      )}
+
+      {!isOnboarding && (
+        <div className="card stack">
+          <div>
+            <h2>Identity verification (Private KYC)</h2>
+            <p className="text-muted">
+              Stored in private authenticated storage — visible only to you and UniiHub admins via
+              short-lived signed links.
+            </p>
+          </div>
+          <ErrorMessage error={kycErr} />
+          {kycMsg && <div className="alert alert-success">{kycMsg}</div>}
+          <p>
+            Status:{' '}
+            <span className="badge badge-pending">
+              {user.identityVerification?.status || 'none'}
+            </span>
+            {user.identityVerification?.note && (
+              <span className="text-muted"> — {user.identityVerification.note}</span>
+            )}
+          </p>
+          <div className="row-actions">
+            <input
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.webp"
+              disabled={kycBusy}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setKycBusy(true);
+                setKycErr(null);
+                setKycMsg('');
+                try {
+                  const uploaded = await filesApi.upload(file, FILE_CATEGORIES.IDENTITY_DOC);
+                  await verificationApi.submitIdentity(uploaded.id);
+                  await refreshUser();
+                  setKycMsg('Identity document uploaded for admin verification.');
+                } catch (err) {
+                  setKycErr(err);
+                } finally {
+                  setKycBusy(false);
+                }
+              }}
+            />
+            {user.identityVerification?.documentFile && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={async () => {
+                  try {
+                    const link = await filesApi.getPrivateLink(
+                      user.identityVerification.documentFile,
+                    );
+                    window.open(link.url, '_blank', 'noopener,noreferrer');
+                  } catch (err) {
+                    setKycErr(err);
+                  }
+                }}
+              >
+                Preview my uploaded ID (short-lived link)
+              </button>
+            )}
+          </div>
+        </div>
       )}
     </div>
   );

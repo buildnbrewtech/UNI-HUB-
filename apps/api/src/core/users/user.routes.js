@@ -12,5 +12,11 @@ usersRouter.get('/me', requireAuth, usersController.getMe);
 usersRouter.patch('/me', requireAuth, validate(validateProfileUpdate), asyncHandler(usersController.updateMe));
 usersRouter.patch('/me/preferences', requireAuth, asyncHandler(usersController.updatePreferences));
 
-// Admin only: list users
+// Admin only: list users and block/unblock accounts
 usersRouter.get('/', requireAuth, requireRole(ROLES.ADMIN), asyncHandler(usersController.list));
+usersRouter.patch(
+  '/:id/block',
+  requireAuth,
+  requireRole(ROLES.ADMIN),
+  asyncHandler(usersController.setBlocked),
+);

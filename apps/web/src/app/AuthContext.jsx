@@ -48,6 +48,12 @@ export function AuthProvider({ children }) {
     return data.user;
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    const data = await api.get('/auth/me');
+    setUser(data.user);
+    return data.user;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api.post('/auth/logout', {});
@@ -72,6 +78,7 @@ export function AuthProvider({ children }) {
       resetPassword,
       updateProfile,
       updatePreferences,
+      refreshUser,
       logout,
       hasRole,
     }),
@@ -85,6 +92,7 @@ export function AuthProvider({ children }) {
       resetPassword,
       updateProfile,
       updatePreferences,
+      refreshUser,
       logout,
       hasRole,
     ],

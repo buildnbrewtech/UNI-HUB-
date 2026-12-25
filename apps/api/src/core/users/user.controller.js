@@ -36,4 +36,9 @@ export const usersController = {
     const users = await usersService.list();
     res.json({ success: true, data: users });
   },
+
+  async setBlocked(req, res) {
+    const user = await usersService.setBlockedStatus(req.user, req.params.id, req.body || {});
+    res.json({ success: true, data: { user } });
+  },
 };

@@ -2,12 +2,14 @@ import mongoose from 'mongoose';
 import {
   ALERT_FREQUENCIES,
   ALL_ROLES,
+  ALL_VERIFICATION_STATUSES,
   CONTACT_WINDOWS,
   FURNISHING_PREFERENCES,
   OWNER_TIMELINES,
   PROPERTY_TYPES,
   ROLES,
   USER_INTENTS,
+  VERIFICATION_STATUS,
 } from '@uniihub/shared';
 
 const userPreferencesSchema = new mongoose.Schema(
@@ -65,6 +67,18 @@ const userSchema = new mongoose.Schema(
       owner: { type: ownerPreferencesSchema, default: () => ({}) },
       broker: { type: brokerPreferencesSchema, default: () => ({}) },
       completedAt: { type: Date, default: null },
+    },
+    identityVerification: {
+      status: {
+        type: String,
+        enum: ALL_VERIFICATION_STATUSES,
+        default: VERIFICATION_STATUS.NONE,
+      },
+      documentFile: { type: mongoose.Schema.Types.ObjectId, ref: 'FileAsset', default: null },
+      submittedAt: { type: Date, default: null },
+      reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+      reviewedAt: { type: Date, default: null },
+      note: { type: String, trim: true, maxlength: 300, default: '' },
     },
     isActive: { type: Boolean, default: true },
     isBlocked: { type: Boolean, default: false },

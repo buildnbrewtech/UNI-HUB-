@@ -4,6 +4,12 @@ import { env } from '../config/env.js';
 function normalize(err) {
   if (err.statusCode) return err;
 
+  if (err.name === 'MulterError') {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      return { statusCode: 413, message: 'Uploaded file exceeds the maximum allowed size' };
+    }
+    return { statusCode: 400, message: err.message || 'Invalid file upload' };
+  }
   if (err.name === 'ValidationError') {
     const details = Object.fromEntries(
       Object.entries(err.errors).map(([field, e]) => [field, e.message]),
