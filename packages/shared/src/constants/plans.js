@@ -1,3 +1,4 @@
+import { CRM_FREE_DEFAULTS } from './crm.js';
 import { ACTIVE_PROPERTY_STATUSES } from './property.js';
 import { SELLER_ROLES } from './roles.js';
 
@@ -25,6 +26,15 @@ export const PLANS = Object.freeze({
     crmAccess: false,
     maxLifetimeLayouts: 0,
     maxPlotsPerLayout: 0,
+    crm: Object.freeze({
+      basicCrm: true,
+      maxMonthlyLeads: CRM_FREE_DEFAULTS.maxMonthlyLeads,
+      maxCustomers: CRM_FREE_DEFAULTS.maxCustomers,
+      maxActiveReminders: CRM_FREE_DEFAULTS.maxActiveReminders,
+      customStages: false,
+      advancedAnalytics: false,
+      teamAssignment: false,
+    }),
   }),
   [PLAN_TIERS.PREMIUM]: Object.freeze({
     id: PLAN_TIERS.PREMIUM,
@@ -37,6 +47,15 @@ export const PLANS = Object.freeze({
     crmAccess: true,
     maxLifetimeLayouts: 1,
     maxPlotsPerLayout: 100,
+    crm: Object.freeze({
+      basicCrm: true,
+      maxMonthlyLeads: null,
+      maxCustomers: null,
+      maxActiveReminders: null,
+      customStages: true,
+      advancedAnalytics: true,
+      teamAssignment: true,
+    }),
   }),
 });
 

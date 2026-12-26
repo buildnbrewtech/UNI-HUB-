@@ -1,5 +1,29 @@
 import mongoose from 'mongoose';
-import { LEAD_KINDS, VISIT_SLOTS } from '@uniihub/shared';
+import {
+  CRM_LEAD_STAGES,
+  CRM_VISIT_STATUSES,
+  LEAD_KINDS,
+  VISIT_SLOTS,
+} from '@uniihub/shared';
+
+const leadNoteSchema = new mongoose.Schema(
+  {
+    text: { type: String, required: true, trim: true, maxlength: 1000 },
+    author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true },
+);
+
+const leadActivitySchema = new mongoose.Schema(
+  {
+    type: { type: String, required: true, trim: true, maxlength: 60 },
+    summary: { type: String, required: true, trim: true, maxlength: 500 },
+    actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: true },
+);
 
 const leadSchema = new mongoose.Schema(
   {
@@ -9,30 +33,33 @@ const leadSchema = new mongoose.Schema(
     plotNumber: { type: String, trim: true, default: '' },
     buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    customer: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'CrmCustomer',
+      default: null,
+      index: true,
+    },
+    assignedTo: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     kind: { type: String, enum: Object.values(LEAD_KINDS), default: LEAD_KINDS.ENQUIRY },
     message: { type: String, required: true, trim: true, maxlength: 1000 },
     preferredVisitDate: { type: Date, default: null },
     preferredVisitSlot: { type: String, enum: [...VISIT_SLOTS, ''], default: '' },
     visitStatus: {
       type: String,
-      enum: ['none', 'requested', 'confirmed', 'rescheduled', 'declined', 'completed'],
+      enum: CRM_VISIT_STATUSES,
       default: 'none',
     },
     sellerReply: { type: String, trim: true, maxlength: 1000, default: '' },
     repliedAt: { type: Date, default: null },
     stage: {
       type: String,
-      enum: [
-        'new',
-        'contacted',
-        'site_visit_scheduled',
-        'site_visit_done',
-        'negotiation',
-        'converted',
-        'lost',
-      ],
+      enum: CRM_LEAD_STAGES,
       default: 'new',
+      index: true,
     },
+    customStage: { type: String, trim: true, maxlength: 60, default: '' },
+    notes: [leadNoteSchema],
+    activities: [leadActivitySchema],
   },
   { timestamps: true },
 );

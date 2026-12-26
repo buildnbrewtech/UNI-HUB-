@@ -61,3 +61,19 @@ export const paymentsApi = {
   adminRefundOrder: (orderId, payload) =>
     api.post(`/payments/admin/orders/${orderId}/refund`, payload),
 };
+
+export const crmApi = {
+  overview: () => api.get('/crm/overview'),
+  listLeads: (query) => api.get('/crm/leads', query),
+  updateLead: (id, payload) => api.patch(`/crm/leads/${id}`, payload),
+  setCustomStages: (customStages) => api.put('/crm/custom-stages', { customStages }),
+  listCustomers: (query) => api.get('/crm/customers', query),
+  createCustomer: (payload) => api.post('/crm/customers', payload),
+  addCustomerNote: (id, note) => api.post(`/crm/customers/${id}/notes`, { note }),
+  listReminders: () => api.get('/crm/reminders'),
+  createReminder: (payload) => api.post('/crm/reminders', payload),
+  updateReminderStatus: (id, status) => api.patch(`/crm/reminders/${id}`, { status }),
+  listVisits: () => api.get('/crm/visits'),
+  updateVisit: (leadId, payload) => api.patch(`/crm/visits/${leadId}`, payload),
+  analytics: () => api.get('/crm/analytics'),
+};

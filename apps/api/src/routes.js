@@ -2,6 +2,7 @@ import { Router } from 'express';
 import mongoose from 'mongoose';
 import { auditRouter } from './core/audit/index.js';
 import { authRouter } from './core/auth/index.js';
+import { crmRouter } from './core/crm/index.js';
 import { filesRouter } from './core/files/index.js';
 import { leadsRouter } from './core/leads/index.js';
 import { notificationsRouter } from './core/notifications/index.js';
@@ -36,6 +37,7 @@ apiRouter.use('/leads', leadsRouter);
 apiRouter.use('/notifications', notificationsRouter);
 apiRouter.use('/plans', plansRouter);
 apiRouter.use('/payments', paymentsRouter);
+apiRouter.use('/crm', crmRouter);
 apiRouter.use('/audit', auditRouter);
 
 for (const mod of modules) {

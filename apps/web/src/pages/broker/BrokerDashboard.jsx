@@ -11,6 +11,7 @@ import {
 import { useAuth } from '../../app/AuthContext.jsx';
 import { leadsApi } from '../../lib/coreApi.js';
 import Button from '../../components/Button.jsx';
+import CrmWorkspacePanel from '../../components/CrmWorkspacePanel.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import {
@@ -440,7 +441,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
           className={`tab-btn ${section === 'crm' ? 'active' : ''}`}
           onClick={() => setSection('crm')}
         >
-          CRM · Soon
+          CRM
         </button>
       </div>
 
@@ -1024,24 +1025,12 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         />
       )}
 
-      {/* 6. CRM (COMING SOON) */}
+      {/* 6. CRM */}
       {section === 'crm' && (
-        <div className="card stack-tight">
-          <div className="row-between">
-            <h3>Seller CRM Workspace</h3>
-            <span className="badge badge-pending">Coming soon</span>
-          </div>
-          <p className="text-muted">
-            Lead pipeline stages, follow-up notes, reminders, visit calendar, and unlocked Call /
-            WhatsApp actions.
-          </p>
-          <p style={{ margin: 0 }}>
-            <strong>Your CRM access:</strong>{' '}
-            {isPremium
-              ? 'Included with your active Premium plan (launching in CRM phase)'
-              : 'Requires an active Premium plan (use Enquiries for your Free inbox)'}
-          </p>
-        </div>
+        <CrmWorkspacePanel
+          isPremium={isPremium}
+          onUpgradeClick={() => setSection('plan')}
+        />
       )}
 
       {/* 7. PAYMENTS */}

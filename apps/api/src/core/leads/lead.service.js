@@ -9,6 +9,8 @@ import { notificationService } from '../notifications/notification.service.js';
 import { paymentsService } from '../payments/payment.service.js';
 import { Lead } from './lead.model.js';
 
+let customerSyncHook = null;
+
 const BUYER_LEAD_PROP_FIELDS =
   'title city locality exactAddress coordinates price listingType type status sellerConsent isHiddenByConsent';
 const BUYER_LEAD_LAYOUT_FIELDS =
@@ -124,6 +126,10 @@ function serializeLeadForSeller(lead, unlocked = false) {
 }
 
 export const leadsService = {
+  registerCustomerSync(fn) {
+    customerSyncHook = fn;
+  },
+
   async createForProperty({ buyer, property, input }) {
     const errors = validateLeadInput(input);
     if (Object.keys(errors).length > 0) {
@@ -149,7 +155,21 @@ export const leadsService = {
       preferredVisitSlot:
         kind === LEAD_KINDS.SITE_VISIT ? input.preferredVisitSlot || '' : '',
       visitStatus: kind === LEAD_KINDS.SITE_VISIT ? 'requested' : 'none',
+      activities: [
+        {
+          type: 'lead.created',
+          summary:
+            kind === LEAD_KINDS.SITE_VISIT
+              ? `Site visit requested for ${property.title}`
+              : `Enquiry received for ${property.title}`,
+          actor: buyer.id,
+        },
+      ],
     });
+
+    if (customerSyncHook) {
+      await customerSyncHook(lead).catch(() => {});
+    }
 
     await notificationService.create({
       userId: sellerId,
@@ -202,7 +222,20 @@ export const leadsService = {
       preferredVisitSlot:
         kind === LEAD_KINDS.SITE_VISIT ? input.preferredVisitSlot || '' : '',
       visitStatus: kind === LEAD_KINDS.SITE_VISIT ? 'requested' : 'none',
+      activities: [
+        {
+          type: 'lead.created',
+          summary: plotNum
+            ? `Enquiry received for Plot ${plotNum} (${layout.title})`
+            : `Enquiry received for layout ${layout.title}`,
+          actor: buyer.id,
+        },
+      ],
     });
+
+    if (customerSyncHook) {
+      await customerSyncHook(lead).catch(() => {});
+    }
 
     await notificationService.create({
       userId: sellerId,
@@ -242,7 +275,7 @@ export const leadsService = {
       : { property: propertyId, buyer: buyerId };
     const existing = await Lead.findOne(query);
     if (!existing) {
-      await Lead.create({
+      const created = await Lead.create({
         property: propertyId,
         layout: layoutId,
         buyer: buyerId,
@@ -252,10 +285,28 @@ export const leadsService = {
           ? 'Unlocked whole layout satellite map, exact site address & seller contacts.'
           : 'Unlocked direct contact details and exact location.',
         stage: 'contacted',
+        activities: [
+          {
+            type: 'lead.unlocked',
+            summary: `Buyer completed paid contact unlock on ${propertyTitle}`,
+            actor: buyerId,
+          },
+        ],
       });
-    } else if (existing.stage === 'new') {
-      existing.stage = 'contacted';
+      if (customerSyncHook) {
+        await customerSyncHook(created).catch(() => {});
+      }
+    } else {
+      if (existing.stage === 'new') existing.stage = 'contacted';
+      existing.activities.push({
+        type: 'lead.unlocked',
+        summary: `Buyer completed paid contact unlock on ${propertyTitle}`,
+        actor: buyerId,
+      });
       await existing.save();
+      if (customerSyncHook) {
+        await customerSyncHook(existing).catch(() => {});
+      }
     }
 
     await notificationService.create({
