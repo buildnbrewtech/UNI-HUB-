@@ -382,4 +382,144 @@ describe('Phase 6 — CRM (Leads, Customers, Follow-ups, Visit Calendar, Free vs
     assert.equal(unlocked.buyerContact.callUrl, 'tel:+919444433333');
     assert.equal(unlocked.buyerContact.whatsappUrl, 'https://wa.me/919444433333');
   });
+
+  it('enforces cross-seller ownership, simultaneous enquiry deduplication, concurrent Free reminder limits, layout/plot capture, and consent-withdrawal contact hiding', async () => {
+    // 1. An unrelated broker cannot modify seller's lead, reminder, or visit
+    const unrelatedBroker = new TestClient(baseUrl);
+    await registerViaOtp(unrelatedBroker, {
+      name: 'Unrelated Broker',
+      email: 'other-p6@uniihub.test',
+      phone: '9444466666',
+      role: ROLES.BROKER,
+    });
+    const otherLeadEdit = await unrelatedBroker.request('PATCH', `/crm/leads/${leadId}`, {
+      body: { stage: 'lost' },
+    });
+    assert.equal(otherLeadEdit.status, 403);
+
+    const otherVisitEdit = await teammateClient.request('PATCH', `/crm/visits/${leadId}`, {
+      body: { visitStatus: 'confirmed' },
+    });
+    assert.equal(otherVisitEdit.status, 403);
+
+    // Teammate cannot attach seller's leadId to teammate's reminder
+    const foreignReminder = await teammateClient.request('POST', '/crm/reminders', {
+      body: {
+        leadId,
+        title: 'Cross-tenant hijack attempt',
+        dueAt: new Date(Date.now() + 86400_000).toISOString(),
+      },
+    });
+    assert.equal(foreignReminder.status, 404);
+
+    // 2. Concurrent Free reminder limit enforcement on teammateClient (limit = 2)
+    const remBurst = await Promise.all(
+      [1, 2, 3].map((n) =>
+        teammateClient.request('POST', '/crm/reminders', {
+          body: {
+            title: `Concurrent Reminder ${n}`,
+            dueAt: new Date(Date.now() + 86400_000).toISOString(),
+          },
+        }),
+      ),
+    );
+    const createdRems = remBurst.filter((r) => r.status === 201);
+    const blockedRems = remBurst.filter((r) => r.status === 403);
+    assert.equal(createdRems.length, 2, 'At most 2 concurrent reminders allowed on Free');
+    assert.equal(blockedRems.length, 1, '3rd concurrent reminder must be rejected with 403');
+
+    // 3. Simultaneous enquiries from a brand-new buyer deduplicate into 1 CrmCustomer
+    const buyer2Client = new TestClient(baseUrl);
+    await registerViaOtp(buyer2Client, {
+      name: 'Concurrent Buyer',
+      email: 'buyer2-p6@uniihub.test',
+      phone: '9444455555',
+      role: ROLES.USER,
+    });
+    const [e1, e2] = await Promise.all([
+      buyer2Client.request('POST', `/properties/${propId}/enquiries`, {
+        body: { kind: LEAD_KINDS.ENQUIRY, message: 'Simultaneous enquiry 1' },
+      }),
+      buyer2Client.request('POST', `/properties/${propId}/enquiries`, {
+        body: { kind: LEAD_KINDS.ENQUIRY, message: 'Simultaneous enquiry 2' },
+      }),
+    ]);
+    assert.equal(e1.status, 201);
+    assert.equal(e2.status, 201);
+
+    const custList = await sellerClient.request('GET', '/crm/customers');
+    const matchingBuyer2 = custList.json.data.customers.filter(
+      (c) => c.source === 'platform_enquiry',
+    );
+    assert.equal(
+      matchingBuyer2.length,
+      2,
+      'Must have exactly 2 deduplicated platform customers (buyer1 + buyer2)',
+    );
+
+    // 4. Layout + plot enquiry captures CRM lead & customer without leaking contacts
+    const layoutRes = await sellerClient.request('POST', '/layouts', {
+      body: {
+        title: 'CRM Audit Plot Project',
+        description: 'Residential plotted layout with wide roads and clear title.',
+        city: 'Pune',
+        locality: 'Hinjewadi',
+        exactAddress: 'Survey 21, Phase 2, Hinjewadi, Pune',
+        coordinates: { lat: 18.591, lng: 73.738 },
+        estimatedPlots: 5,
+        consentAccepted: true,
+      },
+    });
+    assert.equal(layoutRes.status, 201);
+    const lid = layoutRes.json.data.layout.id;
+    await adminClient.request('PATCH', `/layouts/${lid}/status`, {
+      body: { status: 'live' },
+    });
+    const plotAdd = await adminClient.request('POST', `/layouts/${lid}/plots`, {
+      body: {
+        plotNumber: 'C-01',
+        sizeSqFt: 1500,
+        facing: 'east',
+        price: 4500000,
+        boundary: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [73.738, 18.591],
+              [73.7382, 18.591],
+              [73.7382, 18.5912],
+              [73.738, 18.5912],
+              [73.738, 18.591],
+            ],
+          ],
+        },
+      },
+    });
+    const pid = plotAdd.json.data.layout.plots[0].id;
+    const plotEnq = await buyer2Client.request('POST', `/layouts/${lid}/enquiries`, {
+      body: { plotId: pid, message: 'Interested in Plot C-01 corner dimensions' },
+    });
+    assert.equal(plotEnq.status, 201);
+
+    const crmAfterPlot = await sellerClient.request('GET', '/crm/leads?q=C-01');
+    assert.equal(crmAfterPlot.status, 200);
+    assert.equal(crmAfterPlot.json.data.items.length, 1);
+    assert.equal(crmAfterPlot.json.data.items[0].plotNumber, 'C-01');
+    assert.equal(crmAfterPlot.json.data.items[0].contactUnlocked, false);
+    assert.equal(crmAfterPlot.json.data.items[0].buyerContact, undefined);
+
+    // 5. Consent withdrawal on propId immediately hides buyer1 contacts in CRM
+    const withdrawRes = await sellerClient.request('POST', `/properties/${propId}/withdraw-consent`, {
+      body: {},
+    });
+    assert.equal(withdrawRes.status, 200);
+
+    const afterWithdraw = await sellerClient.request('GET', '/crm/leads?unlockedOnly=true');
+    assert.equal(afterWithdraw.status, 200);
+    assert.equal(
+      afterWithdraw.json.data.items.length,
+      0,
+      'Withdrawn consent must hide unlocked contacts in CRM',
+    );
+  });
 });

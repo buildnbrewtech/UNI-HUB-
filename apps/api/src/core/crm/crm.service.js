@@ -16,6 +16,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { Lead, leadsService } from '../leads/index.js';
 import { notificationService } from '../notifications/notification.service.js';
 import { paymentsService } from '../payments/payment.service.js';
+import { plansService } from '../plans/plan.service.js';
 import { User } from '../users/user.model.js';
 import { CrmSettings } from './crmSettings.model.js';
 import { CrmCustomer } from './customer.model.js';
@@ -204,11 +205,24 @@ async function syncCustomerForLead(leadDoc) {
     update.$addToSet = { ...(update.$addToSet || {}), linkedLayouts: leadDoc.layout };
   }
 
-  const customer = await CrmCustomer.findOneAndUpdate(
-    { seller: sellerId, buyer: buyerId },
-    update,
-    { upsert: true, returnDocument: 'after' },
-  );
+  let customer;
+  try {
+    customer = await CrmCustomer.findOneAndUpdate(
+      { seller: sellerId, buyer: buyerId },
+      update,
+      { upsert: true, returnDocument: 'after' },
+    );
+  } catch (err) {
+    // Handle simultaneous first-time enquiry race cleanly
+    if (err.code !== 11000) throw err;
+    const retryUpdate = { $push: update.$push };
+    if (update.$addToSet) retryUpdate.$addToSet = update.$addToSet;
+    customer = await CrmCustomer.findOneAndUpdate(
+      { seller: sellerId, buyer: buyerId },
+      retryUpdate,
+      { returnDocument: 'after' },
+    );
+  }
 
   if (!leadDoc.customer && customer) {
     await Lead.updateOne({ _id: leadDoc._id }, { $set: { customer: customer._id } });
@@ -502,36 +516,37 @@ export const crmService = {
     }
 
     const cleanPhone = input.phone ? normalizePhone(input.phone) : '';
-    if (cleanPhone) {
-      const dup = await CrmCustomer.findOne({ seller: seller.id, phone: cleanPhone });
-      if (dup) {
-        throw ApiError.conflict(`A customer with mobile +91 ${cleanPhone} already exists`);
-      }
-    }
 
-    const limits = getSellerCrmLimits(seller);
-    if (limits.maxCustomers != null) {
-      const count = await CrmCustomer.countDocuments({ seller: seller.id });
-      if (count >= limits.maxCustomers) {
-        throw ApiError.forbidden(
-          `Free CRM customer limit reached (${count}/${limits.maxCustomers}). Upgrade to Premium for unlimited customers.`,
-        );
+    return plansService.withSellerLock(seller.id, async (freshSeller) => {
+      if (cleanPhone) {
+        const dup = await CrmCustomer.findOne({ seller: seller.id, phone: cleanPhone });
+        if (dup) {
+          throw ApiError.conflict(`A customer with mobile +91 ${cleanPhone} already exists`);
+        }
       }
-    }
 
-    const customer = await CrmCustomer.create({
-      seller: seller.id,
-      source: 'manual',
-      name: String(input.name).trim(),
-      phone: cleanPhone,
-      email: String(input.email || '').trim().toLowerCase(),
-      preferredCity: String(input.preferredCity || '').trim(),
-      budgetMax: input.budgetMax ? Number(input.budgetMax) : null,
-      notes: input.note ? [{ text: String(input.note).trim() }] : [],
-      interactions: [{ type: 'created', summary: 'Added customer manually to CRM' }],
+      const limits = getSellerCrmLimits(freshSeller);
+      if (limits.maxCustomers != null) {
+        const count = await CrmCustomer.countDocuments({ seller: seller.id });
+        if (count >= limits.maxCustomers) {
+          throw ApiError.forbidden(
+            `Free CRM customer limit reached (${count}/${limits.maxCustomers}). Upgrade to Premium for unlimited customers.`,
+          );
+        }
+      }
+
+      return CrmCustomer.create({
+        seller: seller.id,
+        source: 'manual',
+        name: String(input.name).trim(),
+        phone: cleanPhone,
+        email: String(input.email || '').trim().toLowerCase(),
+        preferredCity: String(input.preferredCity || '').trim(),
+        budgetMax: input.budgetMax ? Number(input.budgetMax) : null,
+        notes: input.note ? [{ text: String(input.note).trim() }] : [],
+        interactions: [{ type: 'created', summary: 'Added customer manually to CRM' }],
+      });
     });
-
-    return customer;
   },
 
   async addCustomerNote(seller, customerId, note) {
@@ -567,44 +582,55 @@ export const crmService = {
       throw ApiError.badRequest('Validation failed', errors);
     }
 
-    const limits = getSellerCrmLimits(seller);
-    if (limits.maxActiveReminders != null) {
-      const pendingCount = await CrmReminder.countDocuments({
-        seller: seller.id,
-        status: CRM_REMINDER_STATUSES.PENDING,
-      });
-      if (pendingCount >= limits.maxActiveReminders) {
-        throw ApiError.forbidden(
-          `Free CRM active reminder limit reached (${pendingCount}/${limits.maxActiveReminders}). Complete existing reminders or upgrade to Premium.`,
-        );
-      }
+    if (input.leadId) {
+      const ownedLead = await Lead.exists({ _id: input.leadId, seller: seller.id });
+      if (!ownedLead) throw ApiError.notFound('Lead not found');
+    }
+    if (input.customerId) {
+      const ownedCustomer = await CrmCustomer.exists({ _id: input.customerId, seller: seller.id });
+      if (!ownedCustomer) throw ApiError.notFound('Customer not found');
     }
 
-    const rem = await CrmReminder.create({
-      seller: seller.id,
-      lead: input.leadId || null,
-      customer: input.customerId || null,
-      title: String(input.title).trim(),
-      note: String(input.note || '').trim(),
-      dueAt: new Date(input.dueAt),
-    });
+    return plansService.withSellerLock(seller.id, async (freshSeller) => {
+      const limits = getSellerCrmLimits(freshSeller);
+      if (limits.maxActiveReminders != null) {
+        const pendingCount = await CrmReminder.countDocuments({
+          seller: seller.id,
+          status: CRM_REMINDER_STATUSES.PENDING,
+        });
+        if (pendingCount >= limits.maxActiveReminders) {
+          throw ApiError.forbidden(
+            `Free CRM active reminder limit reached (${pendingCount}/${limits.maxActiveReminders}). Complete existing reminders or upgrade to Premium.`,
+          );
+        }
+      }
 
-    if (input.leadId) {
-      await Lead.updateOne(
-        { _id: input.leadId, seller: seller.id },
-        {
-          $push: {
-            activities: {
-              type: 'reminder.created',
-              summary: `Follow-up scheduled: ${rem.title}`,
-              actor: seller.id,
+      const rem = await CrmReminder.create({
+        seller: seller.id,
+        lead: input.leadId || null,
+        customer: input.customerId || null,
+        title: String(input.title).trim(),
+        note: String(input.note || '').trim(),
+        dueAt: new Date(input.dueAt),
+      });
+
+      if (input.leadId) {
+        await Lead.updateOne(
+          { _id: input.leadId, seller: seller.id },
+          {
+            $push: {
+              activities: {
+                type: 'reminder.created',
+                summary: `Follow-up scheduled: ${rem.title}`,
+                actor: seller.id,
+              },
             },
           },
-        },
-      );
-    }
+        );
+      }
 
-    return serializeReminder(rem);
+      return serializeReminder(rem);
+    });
   },
 
   async updateReminderStatus(seller, reminderId, status) {

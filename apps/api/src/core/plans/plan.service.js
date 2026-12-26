@@ -118,6 +118,18 @@ export const plansService = {
   },
 
   /**
+   * Serializes per-seller quota-checked mutations using the atomic MongoDB document lock.
+   */
+  async withSellerLock(sellerId, actionFn) {
+    const { seller, token } = await acquireSellerQuotaLock(sellerId);
+    try {
+      return await actionFn(seller);
+    } finally {
+      await releaseSellerQuotaLock(sellerId, token);
+    }
+  },
+
+  /**
    * Serializes concurrent active-listing creations/transitions per seller using an atomic
    * MongoDB document lock so simultaneous requests can never exceed maxActiveListings.
    */
