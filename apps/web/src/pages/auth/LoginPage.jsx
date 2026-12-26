@@ -3,8 +3,9 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { validateLogin } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { homeDashboardFor } from '../../lib/dashboard.js';
-import FormField from '../../components/FormField.jsx';
+import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import FormField from '../../components/FormField.jsx';
 
 export default function LoginPage() {
   const { user, login } = useAuth();
@@ -39,12 +40,17 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-card card">
-      <h1>Log in</h1>
+    <div className="auth-card card stack-tight">
+      <div>
+        <h1>Log in to UniiHub</h1>
+        <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+          Use your registered email address or 10-digit mobile number.
+        </p>
+      </div>
       <ErrorMessage error={serverError} />
       <form onSubmit={onSubmit} noValidate>
         <FormField
-          label="Email or 10-digit mobile number"
+          label="Email or 10-digit mobile"
           name="identifier"
           type="text"
           autoComplete="username"
@@ -63,14 +69,14 @@ export default function LoginPage() {
           error={errors.password}
         />
         <div className="auth-forgot-row">
-          <Link to="/forgot-password">Forgot password?</Link>
+          <Link to="/forgot-password">Forgot password? Reset via OTP</Link>
         </div>
-        <button className="btn btn-block" disabled={submitting}>
-          {submitting ? 'Logging in…' : 'Log in'}
-        </button>
+        <Button block type="submit" loading={submitting} loadingText="Logging in…">
+          Log in
+        </Button>
       </form>
       <p className="auth-switch">
-        New here? <Link to="/register">Create an account</Link>
+        New to UniiHub? <Link to="/register">Create a verified account</Link>
       </p>
     </div>
   );

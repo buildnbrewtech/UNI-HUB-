@@ -17,23 +17,36 @@ export default function Navbar() {
 
   return (
     <header className="navbar">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <div className="container navbar-inner">
         <Link to="/" className="brand" onClick={close}>
-          UniiHub
+          <span className="brand-mark" aria-hidden="true">
+            U
+          </span>
+          <span className="brand-text">
+            <span className="brand-name">UniiHub</span>
+            <span className="brand-sub">Verified Property · India</span>
+          </span>
         </Link>
 
         <button
+          type="button"
           className="menu-toggle"
-          aria-label="Toggle menu"
+          aria-label="Toggle navigation menu"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
         >
-          ☰
+          {open ? '✕' : '☰'}
         </button>
 
-        <nav className={`nav-links ${open ? 'open' : ''}`}>
+        <nav className={`nav-links ${open ? 'open' : ''}`} aria-label="Main navigation">
+          <NavLink to="/" end onClick={close}>
+            Home
+          </NavLink>
           <NavLink to="/properties" onClick={close}>
-            Properties
+            Browse Properties
           </NavLink>
           {user ? (
             <>
@@ -44,7 +57,7 @@ export default function Navbar() {
                 Profile
               </NavLink>
               <span className="nav-user">Hi, {user.name.split(' ')[0]}</span>
-              <button className="btn btn-outline btn-sm" onClick={handleLogout}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleLogout}>
                 Log out
               </button>
             </>
@@ -54,7 +67,7 @@ export default function Navbar() {
                 Log in
               </NavLink>
               <Link to="/register" className="btn btn-sm" onClick={close}>
-                Sign up
+                List / Join Free
               </Link>
             </>
           )}

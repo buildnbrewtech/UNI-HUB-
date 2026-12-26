@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { normalizePhone } from '@uniihub/shared';
 import { useAuth } from '../app/AuthContext.jsx';
+import Button from './Button.jsx';
 import FormField from './FormField.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
 
@@ -89,9 +90,9 @@ export default function OtpVerifyBox({
         <label>{label}</label>
         <div className="otp-verified-row">
           <span className="badge badge-approved">Verified: +91 {verifiedPhone}</span>
-          <button type="button" className="btn btn-sm btn-outline" onClick={handleChangeNumber}>
+          <Button type="button" variant="outline" size="sm" onClick={handleChangeNumber}>
             Change
-          </button>
+          </Button>
         </div>
       </div>
     );
@@ -114,14 +115,16 @@ export default function OtpVerifyBox({
           }}
           error={phoneError}
         />
-        <button
+        <Button
           type="button"
-          className="btn btn-outline btn-sm otp-action-btn"
+          variant="brand-outline"
+          size="sm"
+          className="otp-action-btn"
           disabled={busy || cooldown > 0}
           onClick={handleSend}
         >
           {cooldown > 0 ? `Resend (${cooldown}s)` : otpSent ? 'Resend OTP' : 'Send OTP'}
-        </button>
+        </Button>
       </div>
 
       {devOtp && (
@@ -149,14 +152,16 @@ export default function OtpVerifyBox({
             value={otp}
             onChange={(e) => setOtp(e.target.value)}
           />
-          <button
+          <Button
             type="button"
-            className="btn btn-sm otp-action-btn"
-            disabled={busy}
+            size="sm"
+            className="otp-action-btn"
+            loading={busy}
+            loadingText="Verifying…"
             onClick={handleVerify}
           >
-            {busy ? 'Verifying…' : 'Verify OTP'}
-          </button>
+            Verify OTP
+          </Button>
         </div>
       )}
 

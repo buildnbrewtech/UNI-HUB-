@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import Loader from '../../components/Loader.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import Loader from '../../components/Loader.jsx';
+import VerificationBadges from '../../components/VerificationBadges.jsx';
 import { propertyApi } from './api.js';
 import { formatPrice } from './format.js';
 
@@ -24,43 +26,72 @@ export default function PropertyComparePage() {
           <Link to="/properties" className="back-link">
             ← Back to properties
           </Link>
-          <h1>Compare properties</h1>
+          <h1>Side-by-side comparison</h1>
         </div>
       </div>
 
       <ErrorMessage error={error} />
-      {!items && !error && <Loader />}
+      {!items && !error && <Loader text="Loading comparison…" />}
+
+      {items && items.length === 0 && (
+        <EmptyState
+          title="Select at least 2 live properties to compare"
+          action={
+            <Link to="/properties" className="btn">
+              Browse Properties
+            </Link>
+          }
+        />
+      )}
 
       {items && items.length > 0 && (
         <div className="table-wrap">
-          <table className="table compare-table">
+          <table className="table">
             <thead>
               <tr>
-                <th>Attribute</th>
+                <th>Detail</th>
                 {items.map((p) => (
                   <th key={p.id}>
                     <Link to={`/properties/${p.id}`}>{p.title}</Link>
+                    {p.isSponsored && (
+                      <div>
+                        <span className="badge badge-sponsored">Sponsored</span>
+                      </div>
+                    )}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
               <tr>
-                <td><strong>Area & City</strong></td>
+                <td><strong>Price / Rent</strong></td>
+                {items.map((p) => (
+                  <td key={p.id}>
+                    <strong className="price">{formatPrice(p.price, p.listingType)}</strong>
+                  </td>
+                ))}
+              </tr>
+              <tr>
+                <td><strong>Locality &amp; City</strong></td>
                 {items.map((p) => (
                   <td key={p.id}>{p.locality}, {p.city}</td>
                 ))}
               </tr>
               <tr>
-                <td><strong>Type / For</strong></td>
+                <td><strong>Listed By</strong></td>
                 {items.map((p) => (
-                  <td key={p.id}>{p.type} · {p.listingType}</td>
+                  <td key={p.id}>
+                    <span className="role-tag">{p.listedByRole}</span>
+                  </td>
                 ))}
               </tr>
               <tr>
-                <td><strong>Price / Rent</strong></td>
+                <td><strong>Size &amp; BHK</strong></td>
                 {items.map((p) => (
-                  <td key={p.id}>{formatPrice(p.price, p.listingType)}</td>
+                  <td key={p.id}>
+                    {p.area != null ? `${Number(p.area).toLocaleString('en-IN')} sq ft` : '—'} ·{' '}
+                    {p.bedrooms != null ? `${p.bedrooms} BHK` : '—'}
+                  </td>
                 ))}
               </tr>
               <tr>
@@ -70,27 +101,12 @@ export default function PropertyComparePage() {
                 ))}
               </tr>
               <tr>
-                <td><strong>Area (sq ft)</strong></td>
+                <td><strong>Furnishing &amp; Facing</strong></td>
                 {items.map((p) => (
-                  <td key={p.id}>{p.area ?? '—'}</td>
-                ))}
-              </tr>
-              <tr>
-                <td><strong>Bedrooms / Bathrooms</strong></td>
-                {items.map((p) => (
-                  <td key={p.id}>{p.bedrooms ?? '—'} / {p.bathrooms ?? '—'}</td>
-                ))}
-              </tr>
-              <tr>
-                <td><strong>Furnishing</strong></td>
-                {items.map((p) => (
-                  <td key={p.id}>{p.furnishing ? p.furnishing.replace(/_/g, ' ') : '—'}</td>
-                ))}
-              </tr>
-              <tr>
-                <td><strong>Facing</strong></td>
-                {items.map((p) => (
-                  <td key={p.id}>{p.facing ? p.facing.replace(/_/g, ' ') : '—'}</td>
+                  <td key={p.id}>
+                    {p.furnishing ? p.furnishing.replace(/_/g, ' ') : '—'} ·{' '}
+                    {p.facing ? p.facing.replace(/_/g, ' ') : '—'}
+                  </td>
                 ))}
               </tr>
               <tr>
@@ -102,17 +118,10 @@ export default function PropertyComparePage() {
                 ))}
               </tr>
               <tr>
-                <td><strong>Verifications</strong></td>
+                <td><strong>Checks Passed</strong></td>
                 {items.map((p) => (
                   <td key={p.id}>
-                    {[
-                      p.verificationBadges?.mobile && 'Mobile',
-                      p.verificationBadges?.identity && 'ID',
-                      p.verificationBadges?.documents && 'Docs',
-                      p.verificationBadges?.siteVisit && 'Site Visit',
-                    ]
-                      .filter(Boolean)
-                      .join(', ') || 'Pending'}
+                    <VerificationBadges badges={p.verificationBadges} compact showEmptyHint />
                   </td>
                 ))}
               </tr>

@@ -9,8 +9,10 @@ import {
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { leadsApi } from '../../lib/coreApi.js';
-import Loader from '../../components/Loader.jsx';
+import Button from '../../components/Button.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import Loader from '../../components/Loader.jsx';
 import PaymentCheckoutBox from '../../components/PaymentCheckoutBox.jsx';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
 import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
@@ -25,6 +27,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
   const [analytics, setAnalytics] = useState(null);
   const [analyticsErr, setAnalyticsErr] = useState(null);
   const [replyText, setReplyText] = useState({});
+  const [copiedSlug, setCopiedSlug] = useState('');
   const [error, setError] = useState(null);
   const [busyId, setBusyId] = useState('');
 
@@ -71,7 +74,8 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
   const copyShare = async (slug) => {
     const url = `${window.location.origin}/s/${slug}`;
     await navigator.clipboard?.writeText(url);
-    alert(`Copied shareable link: ${url}`);
+    setCopiedSlug(slug);
+    setTimeout(() => setCopiedSlug(''), 2000);
   };
 
   const respondLead = async (leadId, visitStatus) => {
@@ -100,38 +104,38 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>{roleTitle} dashboard</h1>
-          <p className="text-muted">
-            Hello {user.name}. Live listings must be reconfirmed every 15 days.
+          <h1>{roleTitle} Workspace</h1>
+          <p className="text-muted" style={{ margin: 0 }}>
+            Hello {user.name}. Reconfirm live listings every 15 days to keep them visible.
           </p>
         </div>
         <Link to={`${basePath}/properties/new`} className="btn">
-          + Add property
+          + Add Property
         </Link>
       </div>
 
+      {/* Plan & Active Quota Card */}
       {usage && (
         <div className="card stack-tight">
           <div className="row-between">
-            <div>
-              <strong>Current Plan: </strong>
+            <div className="row-actions">
               <span className={`badge ${isPremium ? 'badge-sponsored' : 'badge-draft'}`}>
-                {usage.plan.name}
+                {usage.plan.name} Plan
               </span>
               {isPremium && usage.subscription?.expiresAt && (
                 <small className="text-muted">
-                  {' '}
-                  · Valid until {new Date(usage.subscription.expiresAt).toLocaleDateString()}
+                  Valid until {new Date(usage.subscription.expiresAt).toLocaleDateString()} ·
+                  Sponsored priority active
                 </small>
               )}
             </div>
             <span>
-              Active listings: <strong>{activeCount}</strong> / <strong>{maxActive}</strong>{' '}
-              <small className="text-muted">(pending, live & on hold)</small>
+              <strong>{activeCount}</strong> / <strong>{maxActive}</strong> Active Slots{' '}
+              <small className="text-muted">(pending, live &amp; on hold)</small>
             </span>
           </div>
 
-          <div className="usage-meter">
+          <div className="usage-meter" role="progressbar" aria-valuenow={activeCount} aria-valuemax={maxActive}>
             <div
               className={`usage-meter-fill ${activeCount >= maxActive ? 'usage-full' : ''}`}
               style={{ width: `${pct}%` }}
@@ -141,28 +145,29 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
           {usage.subscription?.isExpired && (
             <div className="alert alert-info">
               Your Premium plan expired on{' '}
-              {new Date(usage.subscription.expiresAt).toLocaleDateString()}. Existing listings
-              remain active, Sponsored priority has been removed, and new active listings are
-              blocked while above {maxActive}.
+              {new Date(usage.subscription.expiresAt).toLocaleDateString()}. Existing listings stay
+              active, Sponsored priority is removed, and new active listings are blocked while over{' '}
+              {maxActive}.
             </div>
           )}
 
           {!usage.subscription?.isExpired && activeCount >= maxActive && (
             <small className="text-muted">
-              You have reached your active listing limit ({activeCount}/{maxActive}). You can still
-              save drafts or mark sold/rented listings to free slots.
+              Active limit reached ({activeCount}/{maxActive}). You can still save drafts, mark
+              sold/rented listings to free slots, or upgrade to Premium.
             </small>
           )}
         </div>
       )}
 
-      <div className="tab-bar">
+      {/* Simple Scrollable Navigation */}
+      <div className="tab-bar" role="tablist" aria-label="Seller workspace sections">
         <button
           type="button"
           className={`tab-btn ${section === 'listings' ? 'active' : ''}`}
           onClick={() => setSection('listings')}
         >
-          My Listings ({items?.length ?? 0})
+          Listings ({items?.length ?? 0})
         </button>
         <button
           type="button"
@@ -173,13 +178,6 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </button>
         <button
           type="button"
-          className={`tab-btn ${section === 'plan' ? 'active' : ''}`}
-          onClick={() => setSection('plan')}
-        >
-          Plan & Usage
-        </button>
-        <button
-          type="button"
           className={`tab-btn ${section === 'analytics' ? 'active' : ''}`}
           onClick={() => setSection('analytics')}
         >
@@ -187,32 +185,40 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </button>
         <button
           type="button"
-          className={`tab-btn ${section === 'plotmap' ? 'active' : ''}`}
-          onClick={() => setSection('plotmap')}
+          className={`tab-btn ${section === 'plan' ? 'active' : ''}`}
+          onClick={() => setSection('plan')}
         >
-          Plot Map <span className="badge badge-draft">Coming soon</span>
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'crm' ? 'active' : ''}`}
-          onClick={() => setSection('crm')}
-        >
-          CRM <span className="badge badge-draft">Coming soon</span>
+          Plan &amp; Upgrade
         </button>
         <button
           type="button"
           className={`tab-btn ${section === 'payments' ? 'active' : ''}`}
           onClick={() => setSection('payments')}
         >
-          Payments & Receipts
+          Payments &amp; Receipts
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${section === 'plotmap' ? 'active' : ''}`}
+          onClick={() => setSection('plotmap')}
+        >
+          Plot Map · Soon
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${section === 'crm' ? 'active' : ''}`}
+          onClick={() => setSection('crm')}
+        >
+          CRM · Soon
         </button>
       </div>
 
       <ErrorMessage error={error} />
 
+      {/* 1. LISTINGS */}
       {section === 'listings' && (
         <div className="stack">
-          <div className="chip-group">
+          <div className="chip-group" role="group" aria-label="Filter by status">
             <button
               type="button"
               className={`chip ${statusFilter === '' ? 'active' : ''}`}
@@ -233,67 +239,92 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
             ))}
           </div>
 
-          {!items && !error && <Loader />}
-          {items?.length === 0 && <p>No listings in this view.</p>}
+          {!items && !error && <Loader cards={3} text="Loading your listings…" />}
+          {items?.length === 0 && (
+            <EmptyState
+              title="No listings in this view"
+              description="Add a property or switch status filters above."
+              action={
+                <Link to={`${basePath}/properties/new`} className="btn">
+                  + Add Property
+                </Link>
+              }
+            />
+          )}
 
           {items?.map((p) => (
             <div key={p.id} className="card stack-tight">
               <div className="row-between">
                 <div>
-                  <h3>
-                    <Link to={`/properties/${p.id}`}>{p.title}</Link>{' '}
+                  <div className="row-actions" style={{ marginBottom: '0.25rem' }}>
+                    <StatusBadge status={p.status} />
                     {p.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}
+                    {p.isReapproval && <span className="badge badge-pending">Re-approval</span>}
+                    {p.isHiddenByConsent && (
+                      <span className="badge badge-draft">Hidden (Consent Withdrawn)</span>
+                    )}
+                  </div>
+                  <h3 style={{ marginBottom: '0.15rem' }}>
+                    <Link to={`/properties/${p.id}`}>{p.title}</Link>
                   </h3>
                   <small className="text-muted">
                     {p.locality ? `${p.locality}, ` : ''}
-                    {p.city} · {p.type} · {formatPrice(p.price, p.listingType)}
+                    {p.city} · {p.type} ·{' '}
+                    <strong style={{ color: 'var(--primary-strong)' }}>
+                      {formatPrice(p.price, p.listingType)}
+                    </strong>
+                    {p.area != null ? ` · ${Number(p.area).toLocaleString('en-IN')} sq ft` : ''}
                   </small>
                 </div>
-                <StatusBadge status={p.status} />
               </div>
 
               {p.rejectionReason && (
                 <div className="alert alert-error">
-                  <strong>Rejected:</strong> {p.rejectionReason}
+                  <strong>Changes requested by Admin:</strong> {p.rejectionReason}
                 </div>
               )}
+
               {p.expiresAt && p.status === PROPERTY_STATUS.LIVE && (
                 <small className="text-muted">
-                  Reconfirm before: {new Date(p.expiresAt).toLocaleDateString()}
+                  15-day confirmation valid until:{' '}
+                  <strong>{new Date(p.expiresAt).toLocaleDateString()}</strong>
                 </small>
               )}
 
-              <div className="row-actions">
+              <div className="row-actions" style={{ paddingTop: '0.25rem' }}>
                 <Link
                   to={`${basePath}/properties/${p.id}/edit`}
                   className="btn btn-sm btn-outline"
                 >
                   Edit
                 </Link>
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-outline"
                   onClick={() => copyShare(p.shareSlug)}
                 >
-                  Share link
-                </button>
+                  {copiedSlug === p.shareSlug ? '✓ Link Copied' : 'Share Link'}
+                </Button>
 
                 {[PROPERTY_STATUS.LIVE, PROPERTY_STATUS.EXPIRED].includes(p.status) &&
                   !p.isHiddenByConsent && (
-                    <button
+                    <Button
+                      variant="outline"
+                      size="sm"
                       type="button"
-                      className="btn btn-sm btn-outline"
                       disabled={busyId === p.id}
                       onClick={() => runListingAction(p.id, () => propertyApi.reconfirm(p.id))}
                     >
                       Reconfirm 15d
-                    </button>
+                    </Button>
                   )}
 
                 {p.status === PROPERTY_STATUS.LIVE && (
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     disabled={busyId === p.id}
                     onClick={() =>
                       runListingAction(p.id, () =>
@@ -301,14 +332,15 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                       )
                     }
                   >
-                    Put on hold
-                  </button>
+                    Put on Hold
+                  </Button>
                 )}
 
                 {p.status === PROPERTY_STATUS.ON_HOLD && !p.isHiddenByConsent && (
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     disabled={busyId === p.id}
                     onClick={() =>
                       runListingAction(p.id, () =>
@@ -316,14 +348,15 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                       )
                     }
                   >
-                    Resume live
-                  </button>
+                    Resume Live
+                  </Button>
                 )}
 
                 {[PROPERTY_STATUS.LIVE, PROPERTY_STATUS.ON_HOLD].includes(p.status) && (
-                  <button
+                  <Button
+                    variant="success"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-success"
                     disabled={busyId === p.id}
                     onClick={() =>
                       runListingAction(p.id, () =>
@@ -336,21 +369,22 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                       )
                     }
                   >
-                    Mark {p.listingType === 'rent' ? 'rented' : 'sold'}
-                  </button>
+                    Mark {p.listingType === 'rent' ? 'Rented' : 'Sold'}
+                  </Button>
                 )}
 
                 {p.sellerConsent?.accepted && !p.isHiddenByConsent && (
-                  <button
+                  <Button
+                    variant="danger"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-danger"
                     disabled={busyId === p.id}
                     onClick={() =>
                       runListingAction(p.id, () => propertyApi.withdrawConsent(p.id))
                     }
                   >
-                    Withdraw consent & hide
-                  </button>
+                    Withdraw Consent &amp; Hide
+                  </Button>
                 )}
               </div>
             </div>
@@ -358,10 +392,16 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </div>
       )}
 
+      {/* 2. ENQUIRIES */}
       {section === 'enquiries' && (
         <div className="stack">
-          {!leads && <Loader />}
-          {leads?.length === 0 && <p>No enquiries received yet.</p>}
+          {!leads && <Loader text="Loading enquiries…" />}
+          {leads?.length === 0 && (
+            <EmptyState
+              title="No enquiries received yet"
+              description="Buyer questions, site visit requests, and paid contact unlocks will appear here."
+            />
+          )}
           {leads?.map((l) => (
             <div key={l.id} className="card stack-tight">
               <div className="row-between">
@@ -377,13 +417,15 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                   )}
                 </strong>
                 <div className="row-actions">
-                  {l.contactUnlocked && <span className="badge badge-approved">Paid Unlock</span>}
+                  {l.contactUnlocked && (
+                    <span className="badge badge-approved">✓ Paid Unlock</span>
+                  )}
                   <span className="badge badge-pending">
                     {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : l.stage}
                   </span>
                 </div>
               </div>
-              <p>{l.message}</p>
+              <p style={{ margin: 0 }}>{l.message}</p>
               {l.preferredVisitDate && (
                 <small className="text-muted">
                   Requested visit: {new Date(l.preferredVisitDate).toLocaleDateString()}{' '}
@@ -395,45 +437,49 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
               )}
               <div className="otp-row">
                 <input
-                  placeholder="Reply (no phone numbers, emails, or links)"
+                  aria-label="Reply to enquiry"
+                  placeholder="Write a reply (no phone numbers, emails, or external links)"
                   value={replyText[l.id] || ''}
                   onChange={(e) => setReplyText({ ...replyText, [l.id]: e.target.value })}
                 />
-                <button
+                <Button
+                  size="sm"
                   type="button"
-                  className="btn btn-sm"
                   disabled={busyId === l.id}
                   onClick={() => respondLead(l.id)}
                 >
-                  Send reply
-                </button>
+                  Send Reply
+                </Button>
               </div>
               {l.kind === 'site_visit' && (
                 <div className="row-actions">
-                  <button
+                  <Button
+                    variant="success"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-success"
                     disabled={busyId === l.id}
                     onClick={() => respondLead(l.id, 'confirmed')}
                   >
-                    Confirm visit
-                  </button>
-                  <button
+                    Confirm Visit
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     disabled={busyId === l.id}
                     onClick={() => respondLead(l.id, 'completed')}
                   >
-                    Mark completed
-                  </button>
-                  <button
+                    Mark Completed
+                  </Button>
+                  <Button
+                    variant="danger"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-danger"
                     disabled={busyId === l.id}
                     onClick={() => respondLead(l.id, 'declined')}
                   >
                     Decline
-                  </button>
+                  </Button>
                 </div>
               )}
             </div>
@@ -441,6 +487,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </div>
       )}
 
+      {/* 3. PLAN & UPGRADE */}
       {section === 'plan' && (
         <div className="stack">
           <div className="grid grid-2">
@@ -454,16 +501,16 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                   Up to <strong>{PLANS.free.maxActiveListings}</strong> active listings (pending,
                   live, on hold)
                 </li>
-                <li>Basic enquiry & site visit list</li>
+                <li>Basic enquiry &amp; site visit inbox</li>
                 <li>Standard search placement</li>
               </ul>
-              {!isPremium && <span className="badge badge-approved">Active plan</span>}
+              {!isPremium && <span className="badge badge-approved">Current Plan</span>}
             </div>
 
             <div className="card stack-tight plan-card-premium">
               <div className="row-between">
                 <h3>{PLANS.premium.name}</h3>
-                <strong>
+                <strong style={{ color: 'var(--primary-strong)' }}>
                   ₹{PLANS.premium.priceInr} / {PLANS.premium.durationDays} days
                 </strong>
               </div>
@@ -495,8 +542,8 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
             }
             subtitle={
               isPremium
-                ? 'Early renewal stacks 30 additional days onto your current Premium expiry date.'
-                : 'Unlock 25 active listings, Sponsored priority, and Seller Analytics immediately after captured payment.'
+                ? 'Early renewal adds 30 days onto your current Premium expiry date.'
+                : 'Unlock 25 active slots, Sponsored priority, and Seller Analytics immediately on payment capture.'
             }
             buttonLabel={isPremium ? 'Renew Early (+30 Days)' : undefined}
             onCompleted={() => loadListingsAndUsage()}
@@ -504,47 +551,48 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </div>
       )}
 
+      {/* 4. ANALYTICS */}
       {section === 'analytics' && (
         <div className="stack">
           {!isPremium ? (
-            <div className="card">
-              <h3>Premium Seller Analytics</h3>
-              <p className="text-muted">
-                Upgrade to Premium (₹{PLANS.premium.priceInr} for {PLANS.premium.durationDays} days)
-                to unlock per-listing views, shortlists, enquiries, and site visit conversion stats.
-              </p>
-            </div>
+            <EmptyState
+              title="Seller Analytics is a Premium feature"
+              description={`Upgrade to Premium (₹${PLANS.premium.priceInr} for ${PLANS.premium.durationDays} days) to track per-listing views, shortlists, enquiries, site visits, and paid unlocks.`}
+              action={
+                <Button type="button" onClick={() => setSection('plan')}>
+                  View Premium Plan
+                </Button>
+              }
+            />
           ) : (
             <>
               <ErrorMessage error={analyticsErr} />
-              {!analytics && !analyticsErr && <Loader />}
+              {!analytics && !analyticsErr && <Loader text="Loading analytics…" />}
               {analytics && (
                 <>
                   <div className="grid grid-4">
-                    <div className="card">
+                    <div className="card stack-tight">
                       <small className="text-muted">Public Views</small>
                       <h2>{analytics.totals.totalViews}</h2>
                     </div>
-                    <div className="card">
+                    <div className="card stack-tight">
                       <small className="text-muted">Shortlists</small>
                       <h2>{analytics.totals.totalShortlists}</h2>
                     </div>
-                    <div className="card">
+                    <div className="card stack-tight">
                       <small className="text-muted">Enquiries</small>
                       <h2>{analytics.totals.totalEnquiries}</h2>
                     </div>
-                    <div className="card">
-                      <small className="text-muted">Site Visit Requests</small>
-                      <h2>{analytics.totals.totalSiteVisits}</h2>
-                    </div>
-                    <div className="card">
-                      <small className="text-muted">Paid Contact Unlocks</small>
-                      <h2>{analytics.totals.totalUnlocks ?? 0}</h2>
+                    <div className="card stack-tight">
+                      <small className="text-muted">Paid Unlocks</small>
+                      <h2 style={{ color: 'var(--primary-strong)' }}>
+                        {analytics.totals.totalUnlocks ?? 0}
+                      </h2>
                     </div>
                   </div>
 
                   <div className="table-wrap">
-                    <table className="table">
+                    <table className="table responsive-table">
                       <thead>
                         <tr>
                           <th>Listing</th>
@@ -552,25 +600,29 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                           <th>Views</th>
                           <th>Shortlists</th>
                           <th>Enquiries</th>
-                          <th>Site Visits</th>
+                          <th>Visits</th>
+                          <th>Paid Unlocks</th>
                         </tr>
                       </thead>
                       <tbody>
                         {analytics.listings.map((row) => (
                           <tr key={row.id}>
-                            <td>
+                            <td data-label="Listing">
                               <Link to={`/properties/${row.id}`}>{row.title}</Link>{' '}
                               {row.isSponsored && (
                                 <span className="badge badge-sponsored">Sponsored</span>
                               )}
                             </td>
-                            <td>
+                            <td data-label="Status">
                               <StatusBadge status={row.status} />
                             </td>
-                            <td>{row.views}</td>
-                            <td>{row.shortlists}</td>
-                            <td>{row.enquiries}</td>
-                            <td>{row.siteVisits}</td>
+                            <td data-label="Views">{row.views}</td>
+                            <td data-label="Shortlists">{row.shortlists}</td>
+                            <td data-label="Enquiries">{row.enquiries}</td>
+                            <td data-label="Visits">{row.siteVisits}</td>
+                            <td data-label="Paid Unlocks">
+                              <strong>{row.unlocks ?? 0}</strong>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -583,6 +635,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </div>
       )}
 
+      {/* 5. PLOT MAP (COMING SOON) */}
       {section === 'plotmap' && (
         <div className="card stack-tight">
           <div className="row-between">
@@ -593,17 +646,18 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
             Premium accounts receive {PLANS.premium.maxLifetimeLayouts} layout request (up to{' '}
             {PLANS.premium.maxPlotsPerLayout} plots drawn by UniiHub Admin) once per account.
           </p>
-          <p>
-            <strong>Your account eligibility:</strong>{' '}
+          <p style={{ margin: 0 }}>
+            <strong>Your eligibility:</strong>{' '}
             {usage?.features?.layoutUsedAt
-              ? `Already used on ${new Date(usage.features.layoutUsedAt).toLocaleDateString()}`
+              ? `Used on ${new Date(usage.features.layoutUsedAt).toLocaleDateString()}`
               : isPremium
-                ? '1 layout request available (feature launching in Plot Map phase)'
+                ? '1 layout request available (launching in Plot Map phase)'
                 : 'Requires an active Premium plan'}
           </p>
         </div>
       )}
 
+      {/* 6. CRM (COMING SOON) */}
       {section === 'crm' && (
         <div className="card stack-tight">
           <div className="row-between">
@@ -611,18 +665,19 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
             <span className="badge badge-pending">Coming soon</span>
           </div>
           <p className="text-muted">
-            Manage lead pipeline stages, follow-up notes, reminders, visit calendar, and unlocked
-            Call / WhatsApp actions.
+            Lead pipeline stages, follow-up notes, reminders, visit calendar, and unlocked Call /
+            WhatsApp actions.
           </p>
-          <p>
+          <p style={{ margin: 0 }}>
             <strong>Your CRM access:</strong>{' '}
             {isPremium
-              ? 'Included with your active Premium plan (workspace launching in CRM phase)'
-              : 'Requires an active Premium plan (use the Enquiries tab for your Free enquiry list)'}
+              ? 'Included with your active Premium plan (launching in CRM phase)'
+              : 'Requires an active Premium plan (use Enquiries for your Free inbox)'}
           </p>
         </div>
       )}
 
+      {/* 7. PAYMENTS */}
       {section === 'payments' && <PaymentHistoryPanel />}
     </div>
   );

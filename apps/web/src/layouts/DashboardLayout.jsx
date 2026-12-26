@@ -4,13 +4,13 @@ import Navbar from '../components/Navbar.jsx';
 import { useAuth } from '../app/AuthContext.jsx';
 
 const LINKS = [
-  { to: '/dashboard/admin', label: 'Admin dashboard', role: ROLES.ADMIN },
-  { to: '/dashboard/broker', label: 'Broker listings', role: ROLES.BROKER },
-  { to: '/dashboard/broker/properties/new', label: 'Add broker listing', role: ROLES.BROKER },
-  { to: '/dashboard/owner', label: 'Owner listings', role: ROLES.OWNER },
-  { to: '/dashboard/owner/properties/new', label: 'Add owner listing', role: ROLES.OWNER },
-  { to: '/dashboard/user', label: 'My dashboard', role: ROLES.USER },
-  { to: '/dashboard/profile', label: 'Profile & preferences', role: null },
+  { to: '/dashboard/admin', label: 'Admin Control Center', role: ROLES.ADMIN },
+  { to: '/dashboard/broker', label: 'Broker Workspace', role: ROLES.BROKER },
+  { to: '/dashboard/broker/properties/new', label: '+ Add Broker Listing', role: ROLES.BROKER },
+  { to: '/dashboard/owner', label: 'Owner Workspace', role: ROLES.OWNER },
+  { to: '/dashboard/owner/properties/new', label: '+ Add Owner Listing', role: ROLES.OWNER },
+  { to: '/dashboard/user', label: 'Buyer / Tenant Hub', role: ROLES.USER },
+  { to: '/dashboard/profile', label: 'Profile & Verification', role: null },
 ];
 
 export default function DashboardLayout() {
@@ -20,9 +20,10 @@ export default function DashboardLayout() {
   return (
     <div className="page">
       <Navbar />
-      <div className="container dashboard">
+      <div className="container dashboard-shell">
         {links.length > 0 && (
-          <aside className="sidebar">
+          <aside className="sidebar" aria-label="Workspace navigation">
+            <div className="sidebar-heading">Workspace</div>
             {links.map((l) => (
               <NavLink key={l.to} to={l.to} end className="sidebar-link">
                 {l.label}
@@ -30,7 +31,7 @@ export default function DashboardLayout() {
             ))}
           </aside>
         )}
-        <main className="dashboard-content">
+        <main id="main-content" className="dashboard-content">
           <Outlet />
         </main>
       </div>

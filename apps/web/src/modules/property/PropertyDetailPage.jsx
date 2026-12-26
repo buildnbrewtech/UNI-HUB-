@@ -13,18 +13,21 @@ import {
 import { useAuth } from '../../app/AuthContext.jsx';
 import { filesApi } from '../../lib/coreApi.js';
 import { sellerBasePathFor } from '../../lib/dashboard.js';
+import Button from '../../components/Button.jsx';
+import ErrorMessage from '../../components/ErrorMessage.jsx';
 import FormField from '../../components/FormField.jsx';
 import Loader from '../../components/Loader.jsx';
-import ErrorMessage from '../../components/ErrorMessage.jsx';
 import PaymentCheckoutBox from '../../components/PaymentCheckoutBox.jsx';
+import VerificationBadges from '../../components/VerificationBadges.jsx';
 import StatusBadge from './StatusBadge.jsx';
-import { formatPrice } from './format.js';
+import { formatFullInr, formatPrice } from './format.js';
 import { propertyApi } from './api.js';
 
 export default function PropertyDetailPage() {
   const { id, slug } = useParams();
   const { user } = useAuth();
   const [property, setProperty] = useState(null);
+  const [activePhotoIdx, setActivePhotoIdx] = useState(0);
   const [error, setError] = useState(null);
   const [shortlisted, setShortlisted] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -53,6 +56,7 @@ export default function PropertyDetailPage() {
 
   useEffect(() => {
     setProperty(null);
+    setActivePhotoIdx(0);
     setError(null);
     const req = slug ? propertyApi.getByShareSlug(slug) : propertyApi.get(id);
     req.then(setProperty).catch(setError);
@@ -67,11 +71,16 @@ export default function PropertyDetailPage() {
   }, [user, property?.id]);
 
   if (error) return <ErrorMessage error={error} />;
-  if (!property) return <Loader />;
+  if (!property) return <Loader cards={2} text="Loading property details…" />;
 
   const isOwnerView = Boolean(property.isOwnerView);
-  const badges = property.verificationBadges || {};
+  const photos = property.photos || [];
+  const activePhoto = photos[activePhotoIdx] || photos[0] || null;
   const shareUrl = `${window.location.origin}/s/${property.shareSlug}`;
+  const perSqFt =
+    property.listingType === 'sale' && property.area > 0
+      ? Math.round(property.price / property.area)
+      : null;
 
   const toggleShortlist = async () => {
     if (!user) return;
@@ -133,7 +142,7 @@ export default function PropertyDetailPage() {
     setReportServerErr(null);
     try {
       await propertyApi.reportListing(property.id, reportForm);
-      setReportSent('Thank you. Our admin team will investigate this listing.');
+      setReportSent('Thank you. Our admin team will review this listing.');
       setShowReport(false);
     } catch (err) {
       setReportServerErr(err);
@@ -142,18 +151,19 @@ export default function PropertyDetailPage() {
 
   return (
     <article className="property-detail stack">
-      <div className="page-header">
+      {/* Top Breadcrumb & Quick Actions */}
+      <div className="row-between">
         <Link to="/properties" className="back-link">
-          ← Back to properties
+          ← Back to verified listings
         </Link>
         <div className="row-actions">
-          <button type="button" className="btn btn-sm btn-outline" onClick={copyShareLink}>
-            {copied ? 'Link copied!' : 'Copy share link'}
-          </button>
+          <Button variant="outline" size="sm" type="button" onClick={copyShareLink}>
+            {copied ? '✓ Link copied' : 'Share link'}
+          </Button>
           {user && !isOwnerView && property.status === PROPERTY_STATUS.LIVE && (
-            <button type="button" className="btn btn-sm btn-outline" onClick={toggleShortlist}>
+            <Button variant="outline" size="sm" type="button" onClick={toggleShortlist}>
               {shortlisted ? '★ Shortlisted' : '☆ Shortlist'}
-            </button>
+            </Button>
           )}
           {isOwnerView && (
             <Link
@@ -168,140 +178,167 @@ export default function PropertyDetailPage() {
 
       {property.status !== PROPERTY_STATUS.LIVE && (
         <div className="alert alert-info">
-          Status: <StatusBadge status={property.status} /> — visible only to you and UniiHub admins.
+          Listing status: <StatusBadge status={property.status} /> — visible only to you and UniiHub
+          admins.
           {property.rejectionReason && (
-            <div>
-              <strong>Admin feedback:</strong> {property.rejectionReason}
+            <div style={{ marginTop: '0.25rem' }}>
+              <strong>Admin note:</strong> {property.rejectionReason}
             </div>
           )}
         </div>
       )}
 
-      <div className="detail-gallery">
-        {property.photos?.length ? (
-          property.photos.map((photo) => (
-            <div key={photo.id} className="gallery-item">
-              <img src={photo.url} alt={property.title} />
-              {photo.moderationStatus && photo.moderationStatus !== 'approved' && (
-                <small className="badge badge-pending">{photo.moderationStatus}</small>
-              )}
+      {/* 1. PHOTOS + SUMMARY CARD */}
+      <section className="gallery-stage">
+        <div className="gallery-hero">
+          {activePhoto ? (
+            <img
+              src={activePhoto.url}
+              alt={`${property.title} — photo ${activePhotoIdx + 1}`}
+              decoding="async"
+            />
+          ) : (
+            <div className="property-image" style={{ height: '100%' }}>
+              <span>No approved photos uploaded yet</span>
             </div>
-          ))
-        ) : (
-          <div className="property-image">
-            <span>No approved photos yet</span>
-          </div>
-        )}
-      </div>
-
-      <div className="page-header">
-        <div>
-          <h1>
-            {property.title}{' '}
+          )}
+          <div className="card-ribbon-top">
             {property.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}
-          </h1>
-          <p className="text-muted">
-            Area: {property.locality}, {property.city} · Listed by verified {property.listedByRole}
-          </p>
-          <div className="verify-pills">
-            {badges.mobile && <span className="badge badge-approved">Mobile Verified</span>}
-            {badges.identity && <span className="badge badge-approved">Identity Verified</span>}
-            {badges.documents && <span className="badge badge-approved">Ownership Docs Verified</span>}
-            {badges.siteVisit && <span className="badge badge-approved">Site Visit Verified</span>}
+            {activePhoto?.moderationStatus && activePhoto.moderationStatus !== 'approved' && (
+              <span className="badge badge-pending">{activePhoto.moderationStatus}</span>
+            )}
           </div>
-        </div>
-        <div>
-          <p className="price price-lg">{formatPrice(property.price, property.listingType)}</p>
-          {property.deposit != null && (
-            <small className="text-muted">
-              Security deposit: {formatPrice(property.deposit, 'sale')}
-            </small>
+          {photos.length > 0 && (
+            <span className="card-media-count">
+              Photo {activePhotoIdx + 1} / {photos.length}
+            </span>
           )}
         </div>
-      </div>
 
-      <ul className="facts">
-        <li>
-          <strong>Type</strong>
-          {property.type}
-        </li>
-        <li>
-          <strong>Listing For</strong>
-          {property.listingType}
-        </li>
-        {property.furnishing && (
-          <li>
-            <strong>Furnishing</strong>
-            {property.furnishing.replace(/_/g, ' ')}
-          </li>
+        {photos.length > 1 && (
+          <div className="gallery-thumbs" role="tablist" aria-label="Property photos">
+            {photos.map((ph, idx) => (
+              <button
+                key={ph.id}
+                type="button"
+                className={`gallery-thumb-btn ${idx === activePhotoIdx ? 'active' : ''}`}
+                aria-label={`View photo ${idx + 1}`}
+                onClick={() => setActivePhotoIdx(idx)}
+              >
+                <img src={ph.url} alt="" loading="lazy" decoding="async" />
+              </button>
+            ))}
+          </div>
         )}
-        <li>
-          <strong>Available From</strong>
-          {property.availableFrom
-            ? new Date(property.availableFrom).toLocaleDateString()
-            : 'Immediate'}
-        </li>
-        {property.area != null && (
-          <li>
-            <strong>Area</strong>
-            {property.area} sq ft
-          </li>
-        )}
-        {property.bedrooms != null && (
-          <li>
-            <strong>Bedrooms</strong>
-            {property.bedrooms}
-          </li>
-        )}
-        {property.bathrooms != null && (
-          <li>
-            <strong>Bathrooms</strong>
-            {property.bathrooms}
-          </li>
-        )}
-        {property.facing && (
-          <li>
-            <strong>Facing</strong>
-            {property.facing.replace(/_/g, ' ')}
-          </li>
-        )}
-      </ul>
+
+        <div className="stack-tight" style={{ padding: 'var(--sp-5)' }}>
+          <div className="page-header">
+            <div>
+              <div className="row-actions" style={{ marginBottom: '0.35rem' }}>
+                <span className="role-tag">
+                  {property.type} · For {property.listingType}
+                </span>
+                <span className="role-tag">
+                  Listed by {property.listedByRole === 'broker' ? 'Broker' : 'Owner'}
+                </span>
+              </div>
+              <h1>{property.title}</h1>
+              <p className="text-muted" style={{ margin: 0 }}>
+                Area: <strong style={{ color: 'var(--dark)' }}>{property.locality}, {property.city}</strong>
+                {property.contactProtected && ' (Exact building address protected)'}
+              </p>
+            </div>
+
+            <div style={{ textAlign: 'right' }}>
+              <p className="price price-lg">{formatPrice(property.price, property.listingType)}</p>
+              <small className="text-muted" style={{ display: 'block' }}>
+                {formatFullInr(property.price, property.listingType)}
+                {perSqFt ? ` · ₹${perSqFt.toLocaleString('en-IN')}/sq ft` : ''}
+              </small>
+              {property.deposit != null && (
+                <small className="text-muted" style={{ display: 'block' }}>
+                  Deposit: {formatPrice(property.deposit, 'sale')}
+                </small>
+              )}
+            </div>
+          </div>
+
+          {/* Key Specs Strip */}
+          <div className="specs-strip">
+            <div className="spec-cell">
+              <span>Built-up / Plot Size</span>
+              <strong>
+                {property.area != null
+                  ? `${Number(property.area).toLocaleString('en-IN')} sq ft`
+                  : 'Not specified'}
+              </strong>
+            </div>
+            <div className="spec-cell">
+              <span>Configuration</span>
+              <strong>
+                {property.bedrooms != null ? `${property.bedrooms} BHK` : '—'}
+                {property.bathrooms != null ? ` · ${property.bathrooms} Bath` : ''}
+              </strong>
+            </div>
+            <div className="spec-cell">
+              <span>Furnishing</span>
+              <strong>
+                {property.furnishing ? property.furnishing.replace(/_/g, ' ') : 'Standard'}
+              </strong>
+            </div>
+            <div className="spec-cell">
+              <span>Available From</span>
+              <strong>
+                {property.availableFrom
+                  ? new Date(property.availableFrom).toLocaleDateString()
+                  : 'Immediate'}
+              </strong>
+            </div>
+            {property.facing && (
+              <div className="spec-cell">
+                <span>Facing</span>
+                <strong>{property.facing.replace(/_/g, ' ')}</strong>
+              </div>
+            )}
+          </div>
+
+          <VerificationBadges badges={property.verificationBadges} showEmptyHint />
+        </div>
+      </section>
 
       {property.brochure && (
         <div className="card row-between">
           <div>
-            <strong>Property Brochure</strong>
-            <p className="text-muted">{property.brochure.originalName}</p>
+            <strong>Reviewed Property Brochure (PDF)</strong>
+            <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
+              {property.brochure.originalName}
+            </p>
           </div>
           <a
             href={property.brochure.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="btn btn-sm btn-outline"
+            className="btn btn-brand-outline btn-sm"
           >
-            View / Download PDF
+            Download PDF Brochure ↗
           </a>
         </div>
       )}
 
-      <div className="card">
-        <h2>Description</h2>
-        <p className="description">{property.description}</p>
-      </div>
-
+      {/* 2. UNLOCK BOX / UNLOCKED CONTACT CARD / OWNER PRIVATE VIEW */}
       {property.contactUnlocked ? (
-        <div className="card stack-tight unlocked-card">
+        <section className="card stack-tight unlocked-card">
           <div className="row-between">
-            <h3>Unlocked Exact Location & Seller Contact</h3>
-            <span className="badge badge-approved">Paid Unlock Active</span>
+            <h2>Unlocked Exact Location &amp; Seller Contact</h2>
+            <span className="badge badge-approved">✓ Paid Unlock Active</span>
           </div>
           <p>
             <strong>Exact Address:</strong> {property.exactAddress}
           </p>
           {property.coordinates && (
             <p className="text-muted">
-              <strong>Coordinates:</strong> {property.coordinates.lat}, {property.coordinates.lng}{' '}
-              ·{' '}
+              <strong>GPS Coordinates:</strong> {property.coordinates.lat},{' '}
+              {property.coordinates.lng} ·{' '}
               <a
                 href={`https://www.openstreetmap.org/?mlat=${property.coordinates.lat}&mlon=${property.coordinates.lng}#map=17/${property.coordinates.lat}/${property.coordinates.lng}`}
                 target="_blank"
@@ -314,7 +351,9 @@ export default function PropertyDetailPage() {
           {property.sellerContact && (
             <div className="stack-tight">
               <p>
-                <strong>Seller ({property.sellerContact.listedByRole}):</strong>{' '}
+                <strong>
+                  {property.sellerContact.listedByRole === 'broker' ? 'Broker' : 'Owner'}:
+                </strong>{' '}
                 {property.sellerContact.name} ·{' '}
                 {property.sellerContact.phone && `+91 ${property.sellerContact.phone}`} ·{' '}
                 {property.sellerContact.email}
@@ -336,10 +375,10 @@ export default function PropertyDetailPage() {
               )}
             </div>
           )}
-        </div>
+        </section>
       ) : property.exactAddress ? (
-        <div className="card">
-          <h3>Private Seller / Admin Details</h3>
+        <section className="card stack-tight">
+          <h3>Private Seller / Admin Record</h3>
           <p>
             <strong>Exact Address (hidden from public):</strong> {property.exactAddress}
           </p>
@@ -354,81 +393,91 @@ export default function PropertyDetailPage() {
             </p>
           )}
           {property.ownershipDocs?.length > 0 && (
-            <div>
-              <strong>Private Ownership Documents:</strong>
-              <div className="row-actions" style={{ marginTop: '0.5rem' }}>
+            <div className="stack-tight">
+              <strong>Private Ownership Documents (short-lived signed access):</strong>
+              <div className="row-actions">
                 {property.ownershipDocs.map((doc) => (
-                  <button
+                  <Button
                     key={doc.id}
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     onClick={() => openPrivateDoc(doc.id)}
                   >
-                    Open {doc.originalName} (short-lived link)
-                  </button>
+                    Open {doc.originalName}
+                  </Button>
                 ))}
               </div>
             </div>
           )}
-        </div>
+        </section>
       ) : property.unlockEligible ? (
         <PaymentCheckoutBox
           purpose={PAYMENT_PURPOSES.CONTACT_UNLOCK}
           targetType={UNLOCK_TARGET_TYPES.PROPERTY}
           targetId={property.id}
-          subtitle={`Public view shows area only (${property.locality}, ${property.city}). Unlock exact street address, map coordinates, and mutual direct contact details.`}
+          sellerRole={property.listedByRole}
+          localityLabel={`${property.locality}, ${property.city}`}
+          subtitle={`Public view shows ${property.locality}, ${property.city} only. Pay once to unlock direct contact and exact map location.`}
           onCompleted={(outcome) => {
             if (outcome?.granted) reloadProperty();
           }}
         />
       ) : (
         <div className="card">
-          <h3>Location & Contact Protection</h3>
-          <p className="text-muted">
-            Contact unlock is unavailable because this listing is currently not live.
+          <h3>Location &amp; Contact Protection</h3>
+          <p className="text-muted" style={{ margin: 0 }}>
+            Paid contact unlock is disabled because this listing is currently not live.
           </p>
         </div>
       )}
 
+      {/* 3. DESCRIPTION */}
+      <section className="card stack-tight">
+        <h2>About this property</h2>
+        <p className="description">{property.description}</p>
+      </section>
+
+      {/* 4. FREE ENQUIRY & SITE VISIT REQUEST */}
       {!isOwnerView && property.status === PROPERTY_STATUS.LIVE && (
-        <div className="card stack">
-          <h2>Send free enquiry or request a site visit</h2>
-          {!user ? (
-            <p>
-              <Link to="/login">Log in</Link> to send a free enquiry, request a site visit, or
-              shortlist this property.
+        <section className="card stack-tight">
+          <div>
+            <h2>Have a question? Send a free enquiry or visit request</h2>
+            <p className="text-muted" style={{ fontSize: 'var(--text-sm)', margin: 0 }}>
+              Free messages keep both sides&apos; phone numbers private until a paid unlock.
             </p>
+          </div>
+
+          {!user ? (
+            <div>
+              <Link to="/login" className="btn btn-outline btn-sm">
+                Log in to send a free enquiry or site visit request
+              </Link>
+            </div>
           ) : (
-            <form onSubmit={submitLead} className="stack" noValidate>
+            <form onSubmit={submitLead} className="stack-tight" noValidate>
               <ErrorMessage error={leadServerErr} />
               {leadSent && <div className="alert alert-success">{leadSent}</div>}
-              <div className="role-options">
-                <label
-                  className={`role-option ${leadForm.kind === LEAD_KINDS.ENQUIRY ? 'active' : ''}`}
+
+              <div className="segmented-toggle" role="group" aria-label="Enquiry type">
+                <button
+                  type="button"
+                  className={`segmented-btn ${leadForm.kind === LEAD_KINDS.ENQUIRY ? 'active' : ''}`}
+                  onClick={() => setLeadForm({ ...leadForm, kind: LEAD_KINDS.ENQUIRY })}
                 >
-                  <input
-                    type="radio"
-                    name="kind"
-                    checked={leadForm.kind === LEAD_KINDS.ENQUIRY}
-                    onChange={() => setLeadForm({ ...leadForm, kind: LEAD_KINDS.ENQUIRY })}
-                  />
-                  Free enquiry
-                </label>
-                <label
-                  className={`role-option ${leadForm.kind === LEAD_KINDS.SITE_VISIT ? 'active' : ''}`}
+                  Free Question
+                </button>
+                <button
+                  type="button"
+                  className={`segmented-btn ${leadForm.kind === LEAD_KINDS.SITE_VISIT ? 'active' : ''}`}
+                  onClick={() => setLeadForm({ ...leadForm, kind: LEAD_KINDS.SITE_VISIT })}
                 >
-                  <input
-                    type="radio"
-                    name="kind"
-                    checked={leadForm.kind === LEAD_KINDS.SITE_VISIT}
-                    onChange={() => setLeadForm({ ...leadForm, kind: LEAD_KINDS.SITE_VISIT })}
-                  />
-                  Request site visit
-                </label>
+                  Request Site Visit
+                </button>
               </div>
 
               {leadForm.kind === LEAD_KINDS.SITE_VISIT && (
-                <div className="form-grid">
+                <div className="form-grid" style={{ marginTop: '0.25rem' }}>
                   <FormField
                     label="Preferred visit date"
                     name="preferredVisitDate"
@@ -451,7 +500,7 @@ export default function PropertyDetailPage() {
                   >
                     {VISIT_SLOTS.map((s) => (
                       <option key={s} value={s}>
-                        {s}
+                        {s.charAt(0).toUpperCase() + s.slice(1)}
                       </option>
                     ))}
                   </FormField>
@@ -461,41 +510,46 @@ export default function PropertyDetailPage() {
               <FormField
                 as="textarea"
                 rows={3}
-                label="Message (do not include phone numbers, emails, or external links)"
+                label="Your message"
+                hint="Phone numbers, emails, and external links are blocked in free enquiries."
                 name="message"
                 value={leadForm.message}
                 onChange={(e) => setLeadForm({ ...leadForm, message: e.target.value })}
                 error={leadErrors.message}
               />
               <div>
-                <button className="btn" disabled={sendingLead}>
-                  {sendingLead ? 'Sending…' : 'Send to seller'}
-                </button>
+                <Button type="submit" loading={sendingLead} loadingText="Sending…">
+                  {leadForm.kind === LEAD_KINDS.SITE_VISIT
+                    ? 'Send Site Visit Request'
+                    : 'Send Free Enquiry'}
+                </Button>
               </div>
             </form>
           )}
-        </div>
+        </section>
       )}
 
+      {/* 5. REPORT FAKE LISTING */}
       {user && !isOwnerView && (
         <div className="card">
           {reportSent ? (
             <div className="alert alert-success">{reportSent}</div>
           ) : !showReport ? (
-            <button
-              type="button"
-              className="link-btn"
-              onClick={() => setShowReport(true)}
-            >
-              Report a fake or inaccurate listing
-            </button>
+            <div className="row-between">
+              <span className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>
+                Spot wrong details, duplicate photos, or broker posing as owner?
+              </span>
+              <button type="button" className="link-btn" onClick={() => setShowReport(true)}>
+                Report listing
+              </button>
+            </div>
           ) : (
-            <form onSubmit={submitReport} className="stack" noValidate>
-              <h3>Report listing</h3>
+            <form onSubmit={submitReport} className="stack-tight" noValidate>
+              <h3>Report this listing</h3>
               <ErrorMessage error={reportServerErr} />
               <FormField
                 as="select"
-                label="Reason"
+                label="Issue category"
                 name="reason"
                 value={reportForm.reason}
                 onChange={(e) => setReportForm({ ...reportForm, reason: e.target.value })}
@@ -510,21 +564,24 @@ export default function PropertyDetailPage() {
               <FormField
                 as="textarea"
                 rows={3}
-                label="Details"
+                label="What looks wrong?"
                 name="details"
                 value={reportForm.details}
                 onChange={(e) => setReportForm({ ...reportForm, details: e.target.value })}
                 error={reportErrors.details}
               />
               <div className="row-actions">
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-outline"
                   onClick={() => setShowReport(false)}
                 >
                   Cancel
-                </button>
-                <button className="btn btn-sm btn-danger">Submit report</button>
+                </Button>
+                <Button variant="danger" size="sm" type="submit">
+                  Submit Report
+                </Button>
               </div>
             </form>
           )}

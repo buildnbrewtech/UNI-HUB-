@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { paymentsApi } from '../lib/coreApi.js';
-import Loader from './Loader.jsx';
+import Button from './Button.jsx';
+import EmptyState from './EmptyState.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
+import Loader from './Loader.jsx';
 
 export default function PaymentHistoryPanel() {
   const [orders, setOrders] = useState(null);
@@ -28,27 +30,19 @@ export default function PaymentHistoryPanel() {
   return (
     <div className="stack">
       <ErrorMessage error={error} />
-      {!orders && !error && <Loader />}
+      {!orders && !error && <Loader text="Loading payment history…" />}
 
       {receipt && (
         <div className="card stack-tight receipt-card">
           <div className="row-between">
             <h3>Payment Receipt — {receipt.receiptNumber}</h3>
             <div className="row-actions">
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => window.print()}
-              >
+              <Button variant="outline" size="sm" type="button" onClick={() => window.print()}>
                 Print receipt
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={() => setReceipt(null)}
-              >
+              </Button>
+              <Button variant="outline" size="sm" type="button" onClick={() => setReceipt(null)}>
                 Close
-              </button>
+              </Button>
             </div>
           </div>
           <p className="text-muted">
@@ -59,8 +53,8 @@ export default function PaymentHistoryPanel() {
             <strong>Item:</strong> {receipt.description}
           </p>
           <p>
-            <strong>Base:</strong> ₹{receipt.baseInr.toFixed(2)} · <strong>GST (
-            {receipt.gstRatePercent}%):</strong> ₹{receipt.gstInr.toFixed(2)} ·{' '}
+            <strong>Base:</strong> ₹{receipt.baseInr.toFixed(2)} ·{' '}
+            <strong>GST ({receipt.gstRatePercent}%):</strong> ₹{receipt.gstInr.toFixed(2)} ·{' '}
             <strong>Total Paid:</strong> ₹{receipt.totalInr.toFixed(2)}
           </p>
           <small className="text-muted">
@@ -77,15 +71,20 @@ export default function PaymentHistoryPanel() {
         </div>
       )}
 
-      {orders?.length === 0 && <p>No payment records yet.</p>}
+      {orders?.length === 0 && (
+        <EmptyState
+          title="No payments yet"
+          description="Your contact unlocks and Premium plan receipts will appear here."
+        />
+      )}
 
       {orders?.length > 0 && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table responsive-table">
             <thead>
               <tr>
                 <th>Date</th>
-                <th>Purpose</th>
+                <th>Item</th>
                 <th>Amount (INR)</th>
                 <th>Status</th>
                 <th>Refund</th>
@@ -95,45 +94,46 @@ export default function PaymentHistoryPanel() {
             <tbody>
               {orders.map((o) => (
                 <tr key={o.id}>
-                  <td>{new Date(o.createdAt).toLocaleDateString()}</td>
-                  <td>{o.targetTitle || o.purpose.replace(/_/g, ' ')}</td>
-                  <td>
-                    ₹{o.totalInr.toFixed(2)}
+                  <td data-label="Date">{new Date(o.createdAt).toLocaleDateString()}</td>
+                  <td data-label="Item">{o.targetTitle || o.purpose.replace(/_/g, ' ')}</td>
+                  <td data-label="Amount">
+                    <strong>₹{o.totalInr.toFixed(2)}</strong>
                     {o.gstRatePercent > 0 && (
                       <small className="text-muted"> (incl. {o.gstRatePercent}% GST)</small>
                     )}
                   </td>
-                  <td>
+                  <td data-label="Status">
                     <span
                       className={`badge ${
                         o.status === 'captured'
                           ? 'badge-approved'
-                          : o.status === 'refunded'
-                            ? 'badge-expired'
+                          : o.status === 'failed'
+                            ? 'badge-rejected'
                             : 'badge-draft'
                       }`}
                     >
-                      {o.status}
+                      {o.status.replace(/_/g, ' ')}
                     </span>
                   </td>
-                  <td>
+                  <td data-label="Refund">
                     {o.refundStatus === 'flagged' ? (
                       <span className="badge badge-pending">Refund Flagged</span>
                     ) : o.refundStatus === 'refunded' ? (
-                      <span className="badge badge-rejected">Refunded</span>
+                      <span className="badge badge-draft">Refunded</span>
                     ) : (
                       '—'
                     )}
                   </td>
-                  <td>
+                  <td data-label="Receipt">
                     {o.paidAt ? (
-                      <button
+                      <Button
+                        variant="outline"
+                        size="sm"
                         type="button"
-                        className="btn btn-sm btn-outline"
                         onClick={() => openReceipt(o.id)}
                       >
                         {o.receiptNumber || 'View receipt'}
-                      </button>
+                      </Button>
                     ) : (
                       '—'
                     )}

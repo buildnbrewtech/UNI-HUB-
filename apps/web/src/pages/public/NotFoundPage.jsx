@@ -1,13 +1,16 @@
 import { Link } from 'react-router-dom';
+import EmptyState from '../../components/EmptyState.jsx';
 
 export default function NotFoundPage() {
   return (
-    <div className="center-box">
-      <h1>Page not found</h1>
-      <p>The page you are looking for does not exist.</p>
-      <Link to="/" className="btn">
-        Go home
-      </Link>
-    </div>
+    <EmptyState
+      title="Page not found"
+      description="The listing or page you are looking for may have moved or does not exist."
+      action={
+        <Link to="/" className="btn">
+          Browse verified homes
+        </Link>
+      }
+    />
   );
 }

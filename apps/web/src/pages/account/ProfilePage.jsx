@@ -16,6 +16,7 @@ import {
 import { useAuth } from '../../app/AuthContext.jsx';
 import { filesApi, verificationApi } from '../../lib/coreApi.js';
 import { homeDashboardFor } from '../../lib/dashboard.js';
+import Button from '../../components/Button.jsx';
 import FormField from '../../components/FormField.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
@@ -61,6 +62,10 @@ export default function ProfilePage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isOnboarding = searchParams.get('onboarding') === '1';
+  const showRolePrefs = hasRole(ROLES.USER, ROLES.OWNER, ROLES.BROKER);
+  const [activeTab, setActiveTab] = useState(
+    isOnboarding || showRolePrefs ? 'preferences' : 'account',
+  );
   const [kycBusy, setKycBusy] = useState(false);
   const [kycMsg, setKycMsg] = useState('');
   const [kycErr, setKycErr] = useState(null);
@@ -208,7 +213,13 @@ export default function ProfilePage() {
     }
   };
 
-  const showRolePrefs = hasRole(ROLES.USER, ROLES.OWNER, ROLES.BROKER);
+  const kycStatus = user.identityVerification?.status || 'none';
+  const kycBadgeClass =
+    kycStatus === 'approved'
+      ? 'badge-approved'
+      : kycStatus === 'rejected'
+        ? 'badge-rejected'
+        : 'badge-pending';
 
   return (
     <div className="stack">
@@ -225,17 +236,52 @@ export default function ProfilePage() {
           </p>
         </div>
         {isOnboarding && (
-          <button
+          <Button
             type="button"
-            className="btn btn-outline btn-sm"
+            variant="outline"
+            size="sm"
             onClick={() => navigate(homeDashboardFor(user))}
           >
             Skip for now
-          </button>
+          </Button>
         )}
       </div>
 
-      {showRolePrefs && (
+      {!isOnboarding && (
+        <div className="tab-bar" role="tablist" aria-label="Profile sections">
+          {showRolePrefs && (
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'preferences'}
+              className={`tab-btn ${activeTab === 'preferences' ? 'active' : ''}`}
+              onClick={() => setActiveTab('preferences')}
+            >
+              Role preferences
+            </button>
+          )}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'account'}
+            className={`tab-btn ${activeTab === 'account' ? 'active' : ''}`}
+            onClick={() => setActiveTab('account')}
+          >
+            Account details
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'kyc'}
+            className={`tab-btn ${activeTab === 'kyc' ? 'active' : ''}`}
+            onClick={() => setActiveTab('kyc')}
+          >
+            Private identity KYC
+          </button>
+        </div>
+      )}
+
+      {showRolePrefs && (isOnboarding || activeTab === 'preferences') && (
         <form className="card stack" onSubmit={handlePreferencesSave} noValidate>
           <div>
             <h2>Role preferences</h2>
@@ -452,18 +498,18 @@ export default function ProfilePage() {
           )}
 
           <div className="form-actions">
-            <button className="btn" disabled={savingPrefs}>
-              {savingPrefs
-                ? 'Saving preferences…'
-                : isOnboarding
-                  ? 'Save & continue to dashboard'
-                  : 'Save preferences'}
-            </button>
+            <Button
+              type="submit"
+              loading={savingPrefs}
+              loadingText="Saving preferences…"
+            >
+              {isOnboarding ? 'Save & continue to dashboard' : 'Save preferences'}
+            </Button>
           </div>
         </form>
       )}
 
-      {!isOnboarding && (
+      {!isOnboarding && activeTab === 'account' && (
         <form className="card stack" onSubmit={handleProfileSave} noValidate>
           <h2>Account details</h2>
           <ErrorMessage error={profileServerErr} />
@@ -558,14 +604,14 @@ export default function ProfilePage() {
           </div>
 
           <div className="form-actions">
-            <button className="btn" disabled={savingProfile}>
-              {savingProfile ? 'Saving…' : 'Update profile'}
-            </button>
+            <Button type="submit" loading={savingProfile} loadingText="Saving…">
+              Update profile
+            </Button>
           </div>
         </form>
       )}
 
-      {!isOnboarding && (
+      {!isOnboarding && activeTab === 'kyc' && (
         <div className="card stack">
           <div>
             <h2>Identity verification (Private KYC)</h2>
@@ -578,8 +624,8 @@ export default function ProfilePage() {
           {kycMsg && <div className="alert alert-success">{kycMsg}</div>}
           <p>
             Status:{' '}
-            <span className="badge badge-pending">
-              {user.identityVerification?.status || 'none'}
+            <span className={`badge ${kycBadgeClass}`}>
+              {kycStatus}
             </span>
             {user.identityVerification?.note && (
               <span className="text-muted"> — {user.identityVerification.note}</span>

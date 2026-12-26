@@ -17,8 +17,10 @@ import {
   plansApi,
   verificationApi,
 } from '../../lib/coreApi.js';
-import Loader from '../../components/Loader.jsx';
+import Button from '../../components/Button.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import Loader from '../../components/Loader.jsx';
 import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
 
 function defaultThirtyDaysIsoDate() {
@@ -99,15 +101,16 @@ export default function AdminDashboard() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>Admin control center</h1>
-          <p className="text-muted">
-            Verifications, listing approvals, plans, account blocking, duplicates, reports, and
-            activity logs.
+          <h1>Admin Control Center</h1>
+          <p className="text-muted" style={{ margin: 0 }}>
+            Moderation, KYC &amp; deed checks, plans, payments &amp; refunds, reports, and audit
+            logs.
           </p>
         </div>
-        <button
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
-          className="btn btn-sm btn-outline"
           disabled={busyId === 'sweep'}
           onClick={() =>
             runAction('sweep', async () => {
@@ -116,11 +119,11 @@ export default function AdminDashboard() {
             })
           }
         >
-          Run 15-day expiry sweep
-        </button>
+          Run 15-Day Expiry Sweep
+        </Button>
       </div>
 
-      <div className="tab-bar">
+      <div className="tab-bar" role="tablist" aria-label="Admin sections">
         <button
           type="button"
           className={`tab-btn ${tab === 'listings' ? 'active' : ''}`}
@@ -147,7 +150,7 @@ export default function AdminDashboard() {
           className={`tab-btn ${tab === 'payments' ? 'active' : ''}`}
           onClick={() => setTab('payments')}
         >
-          Payments & Refunds ({payments?.length ?? 0})
+          Payments &amp; Refunds ({payments?.length ?? 0})
         </button>
         <button
           type="button"
@@ -181,36 +184,43 @@ export default function AdminDashboard() {
 
       <ErrorMessage error={error} />
       {info && <div className="alert alert-success">{info}</div>}
-      {!queue && !error && <Loader />}
+      {!queue && !error && <Loader cards={2} text="Loading admin queues…" />}
 
       {tab === 'listings' && queue && (
         <div className="stack">
-          {queue.length === 0 && <p>No pending listings waiting for review.</p>}
+          {queue.length === 0 && (
+            <EmptyState
+              title="All caught up"
+              description="No pending listings waiting for moderation."
+            />
+          )}
           {queue.map((p) => (
             <div key={p.id} className="card stack-tight">
               <div className="row-between">
                 <div>
-                  <h3>
-                    <Link to={`/properties/${p.id}`}>{p.title}</Link>{' '}
-                    {p.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}{' '}
+                  <div className="row-actions" style={{ marginBottom: '0.25rem' }}>
+                    <StatusBadge status={p.status} />
+                    {p.isSponsored && <span className="badge badge-sponsored">Sponsored</span>}
                     {p.isReapproval && <span className="badge badge-pending">Re-approval</span>}
                     {p.duplicateFlagged && (
-                      <span className="badge badge-rejected">Potential Duplicate</span>
+                      <span className="badge badge-pending">Potential Duplicate</span>
                     )}
+                  </div>
+                  <h3>
+                    <Link to={`/properties/${p.id}`}>{p.title}</Link>
                   </h3>
                   <small className="text-muted">
                     {p.type} · {p.listingType} · {p.locality}, {p.city} ·{' '}
-                    {formatPrice(p.price, p.listingType)}
+                    <strong>{formatPrice(p.price, p.listingType)}</strong>
                   </small>
                 </div>
-                <StatusBadge status={p.status} />
               </div>
 
-              <p className="text-muted">
-                Exact address: {p.exactAddress} · Seller: {p.sellerAccount?.name} (
+              <p className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                Exact address: <strong>{p.exactAddress}</strong> · Seller: {p.sellerAccount?.name} (
                 {p.sellerAccount?.email}, +91 {p.sellerAccount?.phone || 'N/A'}) · Consent:{' '}
                 {p.sellerConsent?.accepted
-                  ? `Yes (${p.sellerConsent.termsVersion})`
+                  ? `Recorded (${p.sellerConsent.termsVersion})`
                   : 'Missing'}
               </p>
 
@@ -237,7 +247,7 @@ export default function AdminDashboard() {
                           )
                         }
                       >
-                        Reject photo
+                        Reject
                       </button>
                     )}
                   </span>
@@ -250,24 +260,26 @@ export default function AdminDashboard() {
                   </span>
                 )}
                 {p.ownershipDocs?.map((doc) => (
-                  <button
+                  <Button
                     key={doc.id}
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     onClick={() => openPrivateDoc(doc.id)}
                   >
                     Private Ownership Doc: {doc.originalName}
-                  </button>
+                  </Button>
                 ))}
               </div>
 
               <div className="row-actions">
-                <span className="text-muted">
+                <span className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
                   Docs check: <strong>{p.verification?.documents?.status || 'none'}</strong>
                 </span>
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-outline"
                   onClick={() =>
                     runAction(`${p.id}-doc`, () =>
                       propertyApi.adminVerifyCheck(p.id, {
@@ -277,14 +289,15 @@ export default function AdminDashboard() {
                     )
                   }
                 >
-                  Verify Docs
-                </button>
-                <span className="text-muted">
+                  ✓ Verify Docs
+                </Button>
+                <span className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
                   Site visit: <strong>{p.verification?.siteVisit?.status || 'none'}</strong>
                 </span>
-                <button
+                <Button
+                  variant="outline"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-outline"
                   onClick={() =>
                     runAction(`${p.id}-site`, () =>
                       propertyApi.adminVerifyCheck(p.id, {
@@ -294,19 +307,21 @@ export default function AdminDashboard() {
                     )
                   }
                 >
-                  Verify Site Visit
-                </button>
+                  ✓ Verify Site Visit
+                </Button>
               </div>
 
               <div className="otp-row">
                 <input
+                  aria-label="Rejection reason"
                   placeholder="Rejection reason (required if rejecting)"
                   value={rejectNotes[p.id] || ''}
                   onChange={(e) => setRejectNotes({ ...rejectNotes, [p.id]: e.target.value })}
                 />
-                <button
+                <Button
+                  variant="success"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-success"
                   disabled={busyId === p.id}
                   onClick={() =>
                     runAction(p.id, () =>
@@ -315,10 +330,11 @@ export default function AdminDashboard() {
                   }
                 >
                   Approve Live
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-danger"
                   disabled={busyId === p.id}
                   onClick={() =>
                     runAction(p.id, () =>
@@ -330,7 +346,7 @@ export default function AdminDashboard() {
                   }
                 >
                   Reject
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -339,7 +355,9 @@ export default function AdminDashboard() {
 
       {tab === 'verifications' && identityQueue && (
         <div className="stack">
-          {identityQueue.length === 0 && <p>No pending identity documents.</p>}
+          {identityQueue.length === 0 && (
+            <EmptyState title="No pending identity documents" />
+          )}
           {identityQueue.map((u) => (
             <div key={u.id} className="card row-between">
               <div>
@@ -348,17 +366,19 @@ export default function AdminDashboard() {
               </div>
               <div className="row-actions">
                 {u.identityVerification?.documentFile && (
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     onClick={() => openPrivateDoc(u.identityVerification.documentFile)}
                   >
                     Open Private ID Doc
-                  </button>
+                  </Button>
                 )}
-                <button
+                <Button
+                  variant="success"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-success"
                   onClick={() =>
                     runAction(u.id, () =>
                       verificationApi.adminReviewIdentity(u.id, VERIFICATION_STATUS.VERIFIED),
@@ -366,10 +386,11 @@ export default function AdminDashboard() {
                   }
                 >
                   Verify ID
-                </button>
-                <button
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
                   type="button"
-                  className="btn btn-sm btn-danger"
                   onClick={() =>
                     runAction(u.id, () =>
                       verificationApi.adminReviewIdentity(
@@ -381,7 +402,7 @@ export default function AdminDashboard() {
                   }
                 >
                   Reject ID
-                </button>
+                </Button>
               </div>
             </div>
           ))}
@@ -390,17 +411,15 @@ export default function AdminDashboard() {
 
       {tab === 'plans' && sellers && (
         <div className="stack">
-          <div className="card row-between">
-            <div>
-              <strong>Shared Plan Rules (Owners & Brokers):</strong> Free ={' '}
-              {PLANS.free.maxActiveListings} active listings · Premium = ₹{PLANS.premium.priceInr} /{' '}
-              {PLANS.premium.durationDays}d, {PLANS.premium.maxActiveListings} active listings,
-              Sponsored priority, Analytics, CRM, {PLANS.premium.maxLifetimeLayouts} layout (max{' '}
-              {PLANS.premium.maxPlotsPerLayout} plots) once/account.
-            </div>
+          <div className="card-subtle">
+            <strong>Shared Plan Config (Owners &amp; Brokers):</strong> Free ={' '}
+            {PLANS.free.maxActiveListings} active listings · Premium = ₹{PLANS.premium.priceInr} /{' '}
+            {PLANS.premium.durationDays}d, {PLANS.premium.maxActiveListings} active listings,
+            Sponsored priority, Analytics, CRM, {PLANS.premium.maxLifetimeLayouts} layout (max{' '}
+            {PLANS.premium.maxPlotsPerLayout} plots) once/account.
           </div>
 
-          {sellers.length === 0 && <p>No owner or broker accounts registered yet.</p>}
+          {sellers.length === 0 && <EmptyState title="No owner or broker accounts yet" />}
           {sellers.map((s) => {
             const activePrem = isPremiumPlanActive(s.plan);
             const expiredPrem = s.plan?.tier === PLAN_TIERS.PREMIUM && !activePrem;
@@ -418,7 +437,7 @@ export default function AdminDashboard() {
                         Premium until {new Date(s.plan.expiresAt).toLocaleDateString()}
                       </span>
                     ) : expiredPrem ? (
-                      <span className="badge badge-expired">
+                      <span className="badge badge-draft">
                         Expired ({new Date(s.plan.expiresAt).toLocaleDateString()}) → Free
                       </span>
                     ) : (
@@ -427,237 +446,65 @@ export default function AdminDashboard() {
                   </div>
                 </div>
 
-                <div className="filters">
+                <div className="filters-grid">
                   <input
                     type="date"
+                    aria-label="Premium expiry date"
                     value={dateVal}
                     onChange={(e) => setPlanDates({ ...planDates, [s.id]: e.target.value })}
                   />
                   <input
+                    aria-label="Admin plan note"
                     placeholder="Admin note (optional)"
                     value={planNotes[s.id] || ''}
                     onChange={(e) => setPlanNotes({ ...planNotes, [s.id]: e.target.value })}
                   />
-                  <button
-                    type="button"
-                    className="btn btn-sm"
-                    disabled={busyId === `plan-${s.id}`}
-                    onClick={() =>
-                      runAction(
-                        `plan-${s.id}`,
-                        () =>
-                          plansApi.adminAssignPlan(s.id, {
-                            tier: PLAN_TIERS.PREMIUM,
-                            expiresAt: new Date(`${dateVal}T23:59:59.999Z`).toISOString(),
-                            note: planNotes[s.id] || '',
-                          }),
-                        `Assigned Premium to ${s.email}.`,
-                      )
-                    }
-                  >
-                    Assign Premium
-                  </button>
-                  {(activePrem || expiredPrem) && (
-                    <button
+                  <div className="row-actions">
+                    <Button
+                      size="sm"
                       type="button"
-                      className="btn btn-sm btn-outline"
                       disabled={busyId === `plan-${s.id}`}
                       onClick={() =>
                         runAction(
                           `plan-${s.id}`,
                           () =>
                             plansApi.adminAssignPlan(s.id, {
-                              tier: PLAN_TIERS.FREE,
-                              note: planNotes[s.id] || 'Reverted to Free by admin',
+                              tier: PLAN_TIERS.PREMIUM,
+                              expiresAt: new Date(`${dateVal}T23:59:59.999Z`).toISOString(),
+                              note: planNotes[s.id] || '',
                             }),
-                          `Set ${s.email} to Free plan.`,
+                          `Assigned Premium to ${s.email}.`,
                         )
                       }
                     >
-                      Set Free
-                    </button>
-                  )}
+                      Assign Premium
+                    </Button>
+                    {(activePrem || expiredPrem) && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        disabled={busyId === `plan-${s.id}`}
+                        onClick={() =>
+                          runAction(
+                            `plan-${s.id}`,
+                            () =>
+                              plansApi.adminAssignPlan(s.id, {
+                                tier: PLAN_TIERS.FREE,
+                                note: planNotes[s.id] || 'Reverted to Free by admin',
+                              }),
+                            `Set ${s.email} to Free plan.`,
+                          )
+                        }
+                      >
+                        Set Free
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </div>
             );
           })}
-        </div>
-      )}
-
-      {tab === 'users' && users && (
-        <div className="table-wrap">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Email / Mobile</th>
-                <th>Roles</th>
-                <th>Checks</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.name}</td>
-                  <td>
-                    {u.email}
-                    <br />
-                    <small className="text-muted">{u.phone ? `+91 ${u.phone}` : '—'}</small>
-                  </td>
-                  <td>{u.roles.join(', ')}</td>
-                  <td>
-                    Mobile: {u.mobileVerified ? '✓' : '✕'} · ID:{' '}
-                    {u.identityVerification?.status || 'none'}
-                  </td>
-                  <td>
-                    {u.isBlocked ? (
-                      <span className="badge badge-rejected">Blocked</span>
-                    ) : (
-                      <span className="badge badge-approved">Active</span>
-                    )}
-                  </td>
-                  <td>
-                    <div className="row-actions">
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-outline"
-                        onClick={() =>
-                          runAction(`${u.id}-mob`, () =>
-                            verificationApi.adminReviewMobile(u.id, !u.mobileVerified),
-                          )
-                        }
-                      >
-                        {u.mobileVerified ? 'Revoke Mobile' : 'Verify Mobile'}
-                      </button>
-                      {!u.roles.includes('admin') && (
-                        <button
-                          type="button"
-                          className={`btn btn-sm ${u.isBlocked ? 'btn-success' : 'btn-danger'}`}
-                          onClick={() =>
-                            runAction(u.id, () =>
-                              adminUsersApi.setBlocked(
-                                u.id,
-                                !u.isBlocked,
-                                'Blocked by administrator',
-                              ),
-                            )
-                          }
-                        >
-                          {u.isBlocked ? 'Unblock' : 'Block'}
-                        </button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {tab === 'duplicates' && duplicates && (
-        <div className="stack">
-          {duplicates.length === 0 && <p>No duplicate-flagged listings.</p>}
-          {duplicates.map((p) => (
-            <div key={p.id} className="card row-between">
-              <div>
-                <strong>{p.title}</strong> — {p.locality}, {p.city} ({p.exactAddress})
-              </div>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={() =>
-                    runAction(p.id, () =>
-                      propertyApi.adminResolveDuplicate(p.id, { action: 'clear' }),
-                    )
-                  }
-                >
-                  Not a duplicate
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() =>
-                    runAction(p.id, () =>
-                      propertyApi.adminResolveDuplicate(p.id, {
-                        action: 'reject',
-                        reason: 'Duplicate property listing',
-                      }),
-                    )
-                  }
-                >
-                  Reject duplicate
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {tab === 'reports' && reports && (
-        <div className="stack">
-          {reports.length === 0 && <p>No open fake-listing reports.</p>}
-          {reports.map((r) => (
-            <div key={r.id} className="card stack-tight">
-              <div className="row-between">
-                <strong>
-                  {r.reason.replace(/_/g, ' ')} — {r.property?.title || 'Deleted listing'}
-                </strong>
-                <small className="text-muted">Reported by {r.reporter?.email}</small>
-              </div>
-              <p>{r.details}</p>
-              <div className="row-actions">
-                <button
-                  type="button"
-                  className="btn btn-sm btn-outline"
-                  onClick={() =>
-                    runAction(r.id, () =>
-                      propertyApi.adminResolveReport(r.id, {
-                        status: REPORT_STATUS.DISMISSED,
-                        note: 'Reviewed and dismissed',
-                      }),
-                    )
-                  }
-                >
-                  Dismiss
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() =>
-                    runAction(r.id, () =>
-                      propertyApi.adminResolveReport(r.id, {
-                        status: REPORT_STATUS.RESOLVED,
-                        rejectListing: true,
-                        note: 'Listing removed after report review',
-                      }),
-                    )
-                  }
-                >
-                  Remove listing
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-sm btn-danger"
-                  onClick={() =>
-                    runAction(r.id, () =>
-                      propertyApi.adminResolveReport(r.id, {
-                        status: REPORT_STATUS.RESOLVED,
-                        rejectListing: true,
-                        blockSeller: true,
-                        note: 'Listing removed and seller blocked for fraud',
-                      }),
-                    )
-                  }
-                >
-                  Remove & block seller
-                </button>
-              </div>
-            </div>
-          ))}
         </div>
       )}
 
@@ -673,92 +520,287 @@ export default function AdminDashboard() {
               Show only payments flagged for refund
             </label>
           </div>
-          {payments.length === 0 && <p>No matching payment orders.</p>}
-          <div className="table-wrap">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Date</th>
-                  <th>User</th>
-                  <th>Item</th>
-                  <th>Total</th>
-                  <th>Status / Fulfillment</th>
-                  <th>Refund</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {payments.map((o) => (
-                  <tr key={o.id}>
-                    <td>{new Date(o.createdAt).toLocaleString()}</td>
-                    <td>{o.user?.email || '—'}</td>
-                    <td>
-                      {o.targetTitle || o.purpose}
-                      <br />
-                      <small className="text-muted">
-                        <code>{o.razorpayOrderId}</code>
-                      </small>
-                    </td>
-                    <td>
-                      ₹{o.totalInr.toFixed(2)}
-                      {o.gstRatePercent > 0 && (
-                        <small className="text-muted"> ({o.gstRatePercent}% GST)</small>
-                      )}
-                    </td>
-                    <td>
-                      <span className="badge badge-draft">{o.status}</span>{' '}
-                      <small className="text-muted">({o.fulfillmentStatus})</small>
-                    </td>
-                    <td>
-                      {o.refundStatus === 'flagged' ? (
-                        <div>
-                          <span className="badge badge-rejected">Flagged</span>
-                          <br />
-                          <small className="text-muted">{o.refundReason}</small>
-                        </div>
-                      ) : o.refundStatus !== 'none' ? (
-                        <span className="badge badge-expired">
-                          {o.refundStatus} (₹{o.refundedInr.toFixed(2)})
-                        </span>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>
-                      {o.status === 'captured' && o.refundedPaise < o.totalPaise ? (
-                        <button
+
+          {payments.length === 0 ? (
+            <EmptyState title="No matching payment records" />
+          ) : (
+            <div className="table-wrap">
+              <table className="table responsive-table">
+                <thead>
+                  <tr>
+                    <th>Date</th>
+                    <th>User</th>
+                    <th>Item</th>
+                    <th>Total</th>
+                    <th>Status</th>
+                    <th>Refund</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {payments.map((o) => (
+                    <tr key={o.id}>
+                      <td data-label="Date">{new Date(o.createdAt).toLocaleDateString()}</td>
+                      <td data-label="User">{o.user?.email || '—'}</td>
+                      <td data-label="Item">
+                        {o.targetTitle || o.purpose}
+                        <br />
+                        <small className="text-muted">
+                          <code>{o.razorpayOrderId}</code>
+                        </small>
+                      </td>
+                      <td data-label="Total">
+                        <strong>₹{o.totalInr.toFixed(2)}</strong>
+                        {o.gstRatePercent > 0 && (
+                          <small className="text-muted"> ({o.gstRatePercent}% GST)</small>
+                        )}
+                      </td>
+                      <td data-label="Status">
+                        <span className="badge badge-draft">{o.status}</span>{' '}
+                        <small className="text-muted">({o.fulfillmentStatus})</small>
+                      </td>
+                      <td data-label="Refund">
+                        {o.refundStatus === 'flagged' ? (
+                          <div>
+                            <span className="badge badge-pending">Refund Flagged</span>
+                            <br />
+                            <small className="text-muted">{o.refundReason}</small>
+                          </div>
+                        ) : o.refundStatus !== 'none' ? (
+                          <span className="badge badge-draft">
+                            {o.refundStatus} (₹{o.refundedInr.toFixed(2)})
+                          </span>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td data-label="Action">
+                        {o.status === 'captured' && o.refundedPaise < o.totalPaise ? (
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            type="button"
+                            disabled={busyId === `rfnd-${o.id}`}
+                            onClick={() =>
+                              runAction(
+                                `rfnd-${o.id}`,
+                                () =>
+                                  paymentsApi.adminRefundOrder(o.id, {
+                                    reason:
+                                      o.refundReason || 'Full refund processed by UniiHub Admin',
+                                  }),
+                                `Processed full refund on ${o.razorpayOrderId}.`,
+                              )
+                            }
+                          >
+                            Full Refund
+                          </Button>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'users' && users && (
+        <div className="table-wrap">
+          <table className="table responsive-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Email / Mobile</th>
+                <th>Roles</th>
+                <th>Checks</th>
+                <th>Status</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr key={u.id}>
+                  <td data-label="Name">
+                    <strong>{u.name}</strong>
+                  </td>
+                  <td data-label="Email / Mobile">
+                    {u.email}
+                    <br />
+                    <small className="text-muted">{u.phone ? `+91 ${u.phone}` : '—'}</small>
+                  </td>
+                  <td data-label="Roles">{u.roles.join(', ')}</td>
+                  <td data-label="Checks">
+                    Mobile: {u.mobileVerified ? '✓' : '—'} · ID:{' '}
+                    {u.identityVerification?.status || 'none'}
+                  </td>
+                  <td data-label="Status">
+                    {u.isBlocked ? (
+                      <span className="badge badge-rejected">Blocked</span>
+                    ) : (
+                      <span className="badge badge-approved">Active</span>
+                    )}
+                  </td>
+                  <td data-label="Actions">
+                    <div className="row-actions">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        type="button"
+                        onClick={() =>
+                          runAction(`${u.id}-mob`, () =>
+                            verificationApi.adminReviewMobile(u.id, !u.mobileVerified),
+                          )
+                        }
+                      >
+                        {u.mobileVerified ? 'Revoke Mobile' : 'Verify Mobile'}
+                      </Button>
+                      {!u.roles.includes('admin') && (
+                        <Button
+                          variant={u.isBlocked ? 'success' : 'danger'}
+                          size="sm"
                           type="button"
-                          className="btn btn-sm btn-danger"
-                          disabled={busyId === `rfnd-${o.id}`}
                           onClick={() =>
-                            runAction(
-                              `rfnd-${o.id}`,
-                              () =>
-                                paymentsApi.adminRefundOrder(o.id, {
-                                  reason:
-                                    o.refundReason || 'Full refund processed by UniiHub Admin',
-                                }),
-                              `Processed full refund on ${o.razorpayOrderId}.`,
+                            runAction(u.id, () =>
+                              adminUsersApi.setBlocked(
+                                u.id,
+                                !u.isBlocked,
+                                'Blocked by administrator',
+                              ),
                             )
                           }
                         >
-                          Full Refund
-                        </button>
-                      ) : (
-                        '—'
+                          {u.isBlocked ? 'Unblock' : 'Block'}
+                        </Button>
                       )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {tab === 'duplicates' && duplicates && (
+        <div className="stack">
+          {duplicates.length === 0 && (
+            <EmptyState title="No duplicate-flagged listings" />
+          )}
+          {duplicates.map((p) => (
+            <div key={p.id} className="card row-between">
+              <div>
+                <strong>{p.title}</strong> — {p.locality}, {p.city} ({p.exactAddress})
+              </div>
+              <div className="row-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminResolveDuplicate(p.id, { action: 'clear' }),
+                    )
+                  }
+                >
+                  Not a Duplicate
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    runAction(p.id, () =>
+                      propertyApi.adminResolveDuplicate(p.id, {
+                        action: 'reject',
+                        reason: 'Duplicate property listing',
+                      }),
+                    )
+                  }
+                >
+                  Reject Duplicate
+                </Button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'reports' && reports && (
+        <div className="stack">
+          {reports.length === 0 && (
+            <EmptyState title="No open listing reports" />
+          )}
+          {reports.map((r) => (
+            <div key={r.id} className="card stack-tight">
+              <div className="row-between">
+                <strong>
+                  {r.reason.replace(/_/g, ' ')} — {r.property?.title || 'Deleted listing'}
+                </strong>
+                <small className="text-muted">Reported by {r.reporter?.email}</small>
+              </div>
+              <p style={{ margin: 0 }}>{r.details}</p>
+              <div className="row-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.DISMISSED,
+                        note: 'Reviewed and dismissed',
+                      }),
+                    )
+                  }
+                >
+                  Dismiss
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.RESOLVED,
+                        rejectListing: true,
+                        note: 'Listing removed after report review',
+                      }),
+                    )
+                  }
+                >
+                  Remove Listing
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  type="button"
+                  onClick={() =>
+                    runAction(r.id, () =>
+                      propertyApi.adminResolveReport(r.id, {
+                        status: REPORT_STATUS.RESOLVED,
+                        rejectListing: true,
+                        blockSeller: true,
+                        note: 'Listing removed and seller blocked for fraud',
+                      }),
+                    )
+                  }
+                >
+                  Remove &amp; Block Seller
+                </Button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
       {tab === 'audit' && logs && (
         <div className="table-wrap">
-          <table className="table">
+          <table className="table responsive-table">
             <thead>
               <tr>
                 <th>Time</th>
@@ -770,10 +812,12 @@ export default function AdminDashboard() {
             <tbody>
               {logs.map((log) => (
                 <tr key={log.id}>
-                  <td>{new Date(log.createdAt).toLocaleString()}</td>
-                  <td><code>{log.action}</code></td>
-                  <td>{log.actor?.email || 'system'}</td>
-                  <td>{log.summary}</td>
+                  <td data-label="Time">{new Date(log.createdAt).toLocaleString()}</td>
+                  <td data-label="Action">
+                    <code>{log.action}</code>
+                  </td>
+                  <td data-label="Actor">{log.actor?.email || 'system'}</td>
+                  <td data-label="Summary">{log.summary}</td>
                 </tr>
               ))}
             </tbody>

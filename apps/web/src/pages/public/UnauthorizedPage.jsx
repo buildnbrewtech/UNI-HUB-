@@ -1,13 +1,16 @@
 import { Link } from 'react-router-dom';
+import EmptyState from '../../components/EmptyState.jsx';
 
 export default function UnauthorizedPage() {
   return (
-    <div className="center-box">
-      <h1>Access denied</h1>
-      <p>Your account does not have permission to view this page.</p>
-      <Link to="/" className="btn">
-        Go home
-      </Link>
-    </div>
+    <EmptyState
+      title="Access restricted"
+      description="Your account role does not have permission to open this dashboard or page."
+      action={
+        <Link to="/" className="btn">
+          Return to UniiHub Home
+        </Link>
+      }
+    />
   );
 }

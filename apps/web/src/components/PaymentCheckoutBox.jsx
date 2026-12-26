@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PAYMENT_PURPOSES, UNLOCK_TARGET_TYPES } from '@uniihub/shared';
+import { PAYMENT_PURPOSES, PLANS, UNLOCK_TARGET_TYPES } from '@uniihub/shared';
 import { useAuth } from '../app/AuthContext.jsx';
 import { paymentsApi } from '../lib/coreApi.js';
 import { launchCheckoutAndVerify } from '../lib/razorpayCheckout.js';
+import Button from './Button.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
 
 export default function PaymentCheckoutBox({
   purpose,
   targetType = UNLOCK_TARGET_TYPES.PROPERTY,
   targetId = '',
+  sellerRole = 'owner',
+  localityLabel = '',
   buttonLabel,
   title,
   subtitle,
@@ -31,10 +34,23 @@ export default function PaymentCheckoutBox({
 
   const isUnlock = purpose === PAYMENT_PURPOSES.CONTACT_UNLOCK;
   const price = isUnlock ? pricingInfo.contactUnlock : pricingInfo.premiumPlan;
+  const roleWord = sellerRole === 'broker' ? 'Broker' : 'Owner';
+
+  const benefits = isUnlock
+    ? [
+        `Verified ${roleWord} phone number & direct WhatsApp link (mutual reveal on capture)`,
+        `Exact building / street address & GPS map coordinates${localityLabel ? ` in ${localityLabel}` : ''}`,
+        `Instant automatic unlock — seller consent already recorded (Terms ${pricingInfo.termsVersion})`,
+      ]
+    : [
+        `Up to ${PLANS.premium.maxActiveListings} active listings (vs ${PLANS.free.maxActiveListings} on Free)`,
+        `"Sponsored" priority badge & top placement in search and matches`,
+        `Full listing Analytics, CRM access & ${PLANS.premium.maxLifetimeLayouts} Plot Layout request (max ${PLANS.premium.maxPlotsPerLayout} plots, once/account)`,
+      ];
 
   const handlePay = async () => {
     if (isUnlock && !buyerConsent) {
-      setError('Please accept contact-sharing consent before proceeding to payment.');
+      setError('Please tick the contact-sharing consent box before proceeding to payment.');
       return;
     }
 
@@ -64,7 +80,7 @@ export default function PaymentCheckoutBox({
       if (outcome.refundFlagged) {
         setFlaggedWarning(
           outcome.reason ||
-            'Listing became unavailable during payment. Contacts were not revealed and a full refund has been flagged.',
+            'Listing became unavailable during payment. Contacts remained locked and a 100% refund has been flagged.',
         );
       } else {
         setResultMsg(
@@ -84,20 +100,49 @@ export default function PaymentCheckoutBox({
   };
 
   return (
-    <div className="card stack-tight checkout-box">
-      <div>
-        <h3>
-          {title ||
-            (isUnlock
-              ? 'Unlock Direct Seller Contact & Exact Location'
-              : 'Upgrade to UniiHub Premium (30 Days)')}
-        </h3>
-        {subtitle && <p className="text-muted">{subtitle}</p>}
+    <section className="card stack-tight checkout-box" aria-label="Payment and unlock details">
+      <div className="row-between">
+        <div>
+          <span className="badge badge-sponsored">
+            {isUnlock ? 'Direct Unlock' : '30-Day Plan'}
+          </span>
+          <h2 style={{ marginTop: '0.35rem', marginBottom: 0 }}>
+            {title ||
+              (isUnlock
+                ? `Unlock Direct ${roleWord} Contact & Exact Location`
+                : 'Activate UniiHub Premium (30 Days)')}
+          </h2>
+          {subtitle && (
+            <p className="text-muted" style={{ fontSize: 'var(--text-sm)', marginTop: '0.2rem' }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
+        <div style={{ textAlign: 'right' }}>
+          <p className="price price-lg">₹{price.totalInr.toFixed(0)}</p>
+          <small className="text-muted">
+            {price.gstRatePercent > 0 ? `Incl. ${price.gstRatePercent}% GST` : 'GST 0% · One-time'}
+          </small>
+        </div>
       </div>
 
+      {/* 1. What the user gets */}
+      <div className="card-subtle stack-tight">
+        <strong style={{ fontSize: 'var(--text-sm)' }}>What you get immediately after capture:</strong>
+        <ul className="unlock-benefits">
+          {benefits.map((b) => (
+            <li key={b}>
+              <span className="unlock-tick" aria-hidden="true">✓</span>
+              <span>{b}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      {/* 2. Exact server-computed cost */}
       <div className="pricing-breakdown">
         <div className="row-between">
-          <span>Base amount</span>
+          <span>Base price</span>
           <strong>₹{price.baseInr.toFixed(2)}</strong>
         </div>
         <div className="row-between text-muted">
@@ -106,18 +151,19 @@ export default function PaymentCheckoutBox({
         </div>
         <div className="row-between pricing-total">
           <strong>Total payable</strong>
-          <strong>₹{price.totalInr.toFixed(2)}</strong>
+          <strong style={{ color: 'var(--primary-strong)' }}>₹{price.totalInr.toFixed(2)}</strong>
         </div>
       </div>
 
-      <details className="refund-terms">
-        <summary>Price, access & refund terms (read before paying)</summary>
+      {/* 3. Always-visible refund terms before payment */}
+      <div className="refund-terms-box">
+        <strong style={{ color: 'var(--dark)' }}>Refund &amp; Access Terms:</strong>
         <ul>
           {pricingInfo.refundTerms.map((term) => (
             <li key={term}>{term}</li>
           ))}
         </ul>
-      </details>
+      </div>
 
       {isUnlock && user && (
         <label className="consent-box">
@@ -127,8 +173,8 @@ export default function PaymentCheckoutBox({
             onChange={(e) => setBuyerConsent(e.target.checked)}
           />
           <span>
-            I consent to share my name, verified mobile number, and email with the property seller
-            automatically once payment is captured (Terms <code>{pricingInfo.termsVersion}</code>).
+            I consent to share my name, verified mobile number, and email with this {roleWord.toLowerCase()}{' '}
+            automatically upon captured payment (Terms <code>{pricingInfo.termsVersion}</code>).
           </span>
         </label>
       )}
@@ -138,24 +184,29 @@ export default function PaymentCheckoutBox({
       {resultMsg && <div className="alert alert-success">{resultMsg}</div>}
 
       {!user ? (
-        <Link to="/login" className="btn btn-sm">
-          Log in to unlock (₹{price.totalInr.toFixed(2)})
+        <Link to="/login" className="btn btn-lg btn-block">
+          Log in to Pay ₹{price.totalInr.toFixed(2)} &amp; Unlock
         </Link>
       ) : (
         <div>
-          <button type="button" className="btn" disabled={busy} onClick={handlePay}>
-            {busy
-              ? 'Processing payment…'
-              : buttonLabel || `Pay ₹${price.totalInr.toFixed(2)} via Razorpay`}
-          </button>
+          <Button
+            size="lg"
+            block
+            type="button"
+            loading={busy}
+            loadingText="Verifying payment…"
+            onClick={handlePay}
+          >
+            {buttonLabel || `Pay ₹${price.totalInr.toFixed(2)} & Unlock Now`}
+          </Button>
           {pricingInfo.providerMode === 'dev_simulator' && (
             <small className="text-muted" style={{ display: 'block', marginTop: '0.35rem' }}>
-              Dev test simulator active (set <code>RAZORPAY_KEY_ID</code> in <code>.env</code> for
-              live Razorpay Test Checkout).
+              Local dev test simulator active (add <code>RAZORPAY_KEY_ID</code> in <code>.env</code>{' '}
+              for live Razorpay Test Checkout).
             </small>
           )}
         </div>
       )}
-    </div>
+    </section>
   );
 }

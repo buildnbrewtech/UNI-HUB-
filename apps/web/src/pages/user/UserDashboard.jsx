@@ -3,8 +3,10 @@ import { Link } from 'react-router-dom';
 import { MAX_COMPARE_PROPERTIES } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
-import Loader from '../../components/Loader.jsx';
+import Button from '../../components/Button.jsx';
+import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import Loader from '../../components/Loader.jsx';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
 import { PropertyCard, formatPrice, propertyApi } from '../../modules/property/index.js';
 
@@ -62,16 +64,16 @@ export default function UserDashboard() {
       <div className="page-header">
         <div>
           <h1>Welcome, {user.name}</h1>
-          <p className="text-muted">
-            Your matches, shortlisted homes, enquiries, site visits, and alerts.
+          <p className="text-muted" style={{ margin: 0 }}>
+            Personalized matches, saved homes, enquiries, site visits, and payment receipts.
           </p>
         </div>
         <Link to="/properties" className="btn btn-sm">
-          Browse all properties
+          Search Properties
         </Link>
       </div>
 
-      <div className="tab-bar">
+      <div className="tab-bar" role="tablist" aria-label="Buyer sections">
         <button
           type="button"
           className={`tab-btn ${tab === 'matches' ? 'active' : ''}`}
@@ -91,7 +93,7 @@ export default function UserDashboard() {
           className={`tab-btn ${tab === 'enquiries' ? 'active' : ''}`}
           onClick={() => setTab('enquiries')}
         >
-          Enquiries & Visits ({leads?.length ?? 0})
+          Enquiries &amp; Visits ({leads?.length ?? 0})
         </button>
         <button
           type="button"
@@ -105,13 +107,15 @@ export default function UserDashboard() {
           className={`tab-btn ${tab === 'payments' ? 'active' : ''}`}
           onClick={() => setTab('payments')}
         >
-          Payments & Receipts
+          Payments &amp; Receipts
         </button>
       </div>
 
       {compareIds.length >= 2 && (
         <div className="compare-bar card">
-          <span>{compareIds.length} selected for comparison</span>
+          <span>
+            <strong>{compareIds.length}</strong> properties selected to compare
+          </span>
           <Link to={`/properties/compare?ids=${compareIds.join(',')}`} className="btn btn-sm">
             Compare now
           </Link>
@@ -119,18 +123,20 @@ export default function UserDashboard() {
       )}
 
       <ErrorMessage error={error} />
-      {!matches && !error && <Loader />}
+      {!matches && !error && <Loader cards={3} text="Loading your dashboard…" />}
 
       {tab === 'matches' && matches && (
         <div className="stack">
           {matches.length === 0 ? (
-            <div className="card">
-              <p>
-                No matches yet. Update your{' '}
-                <Link to="/dashboard/profile">buyer/tenant preferences</Link> to get personalized
-                matches and instant alerts.
-              </p>
-            </div>
+            <EmptyState
+              title="No preference matches yet"
+              description="Save your preferred city, budget, and property type to receive tailored matches and instant alerts."
+              action={
+                <Link to="/dashboard/profile" className="btn">
+                  Update Preferences
+                </Link>
+              }
+            />
           ) : (
             <div className="grid grid-3">
               {matches.map((p) => (
@@ -149,7 +155,15 @@ export default function UserDashboard() {
       {tab === 'shortlist' && shortlist && (
         <div className="stack">
           {shortlist.length === 0 ? (
-            <p>You have no shortlisted properties yet.</p>
+            <EmptyState
+              title="Your shortlist is empty"
+              description="Tap Shortlist on any verified property to compare and revisit it easily."
+              action={
+                <Link to="/properties" className="btn">
+                  Browse Properties
+                </Link>
+              }
+            />
           ) : (
             <div className="grid grid-3">
               {shortlist.map((p) => (
@@ -159,13 +173,14 @@ export default function UserDashboard() {
                     compareSelected={compareIds.includes(p.id)}
                     onToggleCompare={toggleCompare}
                   />
-                  <button
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
-                    className="btn btn-sm btn-outline"
                     onClick={() => removeShortlist(p.id)}
                   >
                     Remove from shortlist
-                  </button>
+                  </Button>
                 </div>
               ))}
             </div>
@@ -176,7 +191,10 @@ export default function UserDashboard() {
       {tab === 'enquiries' && leads && (
         <div className="stack">
           {leads.length === 0 ? (
-            <p>You have not sent any enquiries or site visit requests yet.</p>
+            <EmptyState
+              title="No enquiries or site visit requests yet"
+              description="Ask a free question or request a site visit on any live property."
+            />
           ) : (
             leads.map((l) => (
               <div key={l.id} className="card stack-tight">
@@ -188,9 +206,14 @@ export default function UserDashboard() {
                       'Property'
                     )}
                   </strong>
-                  <span className="badge badge-pending">
-                    {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : 'Enquiry'}
-                  </span>
+                  <div className="row-actions">
+                    {l.contactUnlocked && (
+                      <span className="badge badge-approved">✓ Contact Unlocked</span>
+                    )}
+                    <span className="badge badge-pending">
+                      {l.kind === 'site_visit' ? `Visit: ${l.visitStatus}` : 'Enquiry'}
+                    </span>
+                  </div>
                 </div>
                 {l.property && (
                   <small className="text-muted">
@@ -232,27 +255,32 @@ export default function UserDashboard() {
         <div className="stack">
           {notifs.unreadCount > 0 && (
             <div>
-              <button type="button" className="btn btn-sm btn-outline" onClick={markAllRead}>
+              <Button variant="outline" size="sm" type="button" onClick={markAllRead}>
                 Mark all as read
-              </button>
+              </Button>
             </div>
           )}
           {notifs.items.length === 0 ? (
-            <p>No alerts or notifications yet.</p>
+            <EmptyState
+              title="No notifications yet"
+              description="New match alerts and seller replies will show up here."
+            />
           ) : (
             notifs.items.map((n) => (
-              <div key={n.id} className={`card ${!n.readAt ? 'notif-unread' : ''}`}>
+              <div key={n.id} className={`card stack-tight ${!n.readAt ? 'notif-unread' : ''}`}>
                 <div className="row-between">
                   <strong>{n.title}</strong>
                   <small className="text-muted">
                     {new Date(n.createdAt).toLocaleDateString()}
                   </small>
                 </div>
-                <p>{n.body}</p>
+                <p style={{ margin: 0 }}>{n.body}</p>
                 {n.link && (
-                  <Link to={n.link} className="btn btn-sm btn-outline">
-                    View
-                  </Link>
+                  <div>
+                    <Link to={n.link} className="btn btn-sm btn-outline">
+                      Open →
+                    </Link>
+                  </div>
                 )}
               </div>
             ))

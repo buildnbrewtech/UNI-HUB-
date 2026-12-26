@@ -1,0 +1,61 @@
+/* ==========================================================================
+   UniiHub Design Tokens — Defined Once, Used Everywhere
+   WCAG Contrast Verified:
+   - #FFFFFF on --primary-strong (#8F5C1A): 5.44:1 (AA)
+   - --primary-strong (#8F5C1A) on --surface (#FDFCF7): 5.30:1 (AA)
+   - --dark (#1D1D1B) on --primary-soft (#F0DAB8): 12.4:1 (AAA)
+   - --dark (#1D1D1B) on --surface (#FDFCF7): 16.5:1 (AAA)
+   - --text-muted (#535351) on --surface (#FDFCF7): 7.5:1 (AAA)
+   - #FFFFFF on --success (#53644D): 6.40:1 (AA)
+   - --success (#53644D) on --success-soft (#EBF0E8): 5.64:1 (AA)
+   - #FFFFFF on --danger (#B42318): 5.90:1 (AA) — errors & destructive actions ONLY
+   ========================================================================== */
+:root {
+  /* Core Palette */
+  --primary: #A96F24;
+  --primary-strong: #8F5C1A;
+  --primary-hover: #744913;
+  --primary-soft: #F0DAB8;
+  --dark: #1D1D1B;
+  --text-muted: #535351;
+  --background: #FAF7EE;
+  --surface: #FDFCF7;
+  --success: #53644D;
+
+  /* Derived Accessible Surfaces & Borders (same warm hue family) */
+  --surface-muted: #EFECE2;
+  --pending-soft: #F7ECDA;
+  --success-soft: #EBF0E8;
+  --border: #DFD9C8;
+  --border-strong: #C9BFA9;
+
+  /* Strict Error / Destructive Red (never used for non-error statuses) */
+  --danger: #B42318;
+  --danger-hover: #911B12;
+  --danger-soft: #FEECEC;
+  --danger-border: #F5C2C0;
+
+  /* Typography */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.75rem;
+
+  /* Spacing & Geometry */
+  --sp-1: 0.25rem;
+  --sp-2: 0.5rem;
+  --sp-3: 0.75rem;
+  --sp-4: 1rem;
+  --sp-5: 1.25rem;
+  --sp-6: 1.5rem;
+  --sp-8: 2rem;
+
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 16px;
+  --shadow-sm: 0 1px 3px rgba(29, 29, 27, 0.05);
+  --shadow-md: 0 8px 24px rgba(29, 29, 27, 0.08);
+}
