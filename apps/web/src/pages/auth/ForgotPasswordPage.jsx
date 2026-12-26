@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { OTP_PURPOSES, validatePasswordReset } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import AuthSplitShell from '../../components/AuthSplitShell.jsx';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import FormField from '../../components/FormField.jsx';
+import { IconCheckCircle } from '../../components/Icons.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
 import StepIndicator from '../../components/StepIndicator.jsx';
 
@@ -46,7 +48,7 @@ export default function ForgotPasswordPage() {
         verificationToken: verified.token,
         newPassword,
       });
-      setDoneMessage(res.message || 'Password updated. You can now log in.');
+      setDoneMessage(res.message || 'Password updated. You can now sign in.');
     } catch (err) {
       setServerError(err);
     } finally {
@@ -56,22 +58,30 @@ export default function ForgotPasswordPage() {
 
   if (doneMessage) {
     return (
-      <div className="auth-card card stack-tight">
-        <h1>Password updated</h1>
-        <div className="alert alert-success">{doneMessage}</div>
-        <Link to="/login" className="btn btn-block">
-          Go to Log in
-        </Link>
-      </div>
+      <AuthSplitShell visualTitle="Account Ready." visualAccent="Password Updated.">
+        <div style={{ textAlign: 'center', padding: '1.5rem 0' }} className="stack-tight">
+          <div style={{ color: 'var(--primary-strong)' }}>
+            <IconCheckCircle size={54} />
+          </div>
+          <h1>Password Updated!</h1>
+          <p className="text-muted">{doneMessage}</p>
+          <Link to="/login" className="btn btn-lg btn-block">
+            Go to Sign In →
+          </Link>
+        </div>
+      </AuthSplitShell>
     );
   }
 
   return (
-    <div className="auth-card card stack-tight">
+    <AuthSplitShell
+      visualTitle="Instant Recovery."
+      visualAccent="Verified by Mobile OTP."
+    >
       <div>
-        <h1>Reset password via OTP</h1>
+        <h1 style={{ marginBottom: '0.2rem' }}>Reset your password</h1>
         <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-          Verify your registered mobile number to set a new password.
+          Verify your registered mobile number with a one-time OTP.
         </p>
       </div>
 
@@ -116,7 +126,7 @@ export default function ForgotPasswordPage() {
             </div>
 
             <FormField
-              label="New password"
+              label="New Password"
               hint="Minimum 8 characters"
               name="newPassword"
               type="password"
@@ -126,7 +136,7 @@ export default function ForgotPasswordPage() {
               error={errors.newPassword}
             />
             <FormField
-              label="Confirm new password"
+              label="Confirm New Password"
               name="confirmPassword"
               type="password"
               autoComplete="new-password"
@@ -137,20 +147,21 @@ export default function ForgotPasswordPage() {
 
             <Button
               block
+              size="lg"
               type="submit"
               disabled={!verified.token}
               loading={submitting}
               loadingText="Updating password…"
             >
-              Save New Password
+              Save New Password →
             </Button>
           </>
         )}
       </form>
 
       <p className="auth-switch">
-        Remembered your password? <Link to="/login">Back to log in</Link>
+        Remembered your password? <Link to="/login">Back to Sign In</Link>
       </p>
-    </div>
+    </AuthSplitShell>
   );
 }

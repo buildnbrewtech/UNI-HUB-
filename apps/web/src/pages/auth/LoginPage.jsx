@@ -3,6 +3,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { validateLogin } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { homeDashboardFor } from '../../lib/dashboard.js';
+import AuthSplitShell from '../../components/AuthSplitShell.jsx';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import FormField from '../../components/FormField.jsx';
@@ -40,17 +41,22 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="auth-card card stack-tight">
+    <AuthSplitShell
+      visualTitle="Welcome Back."
+      visualAccent="Manage Verified Properties."
+    >
       <div>
-        <h1>Log in to UniiHub</h1>
+        <h1 style={{ marginBottom: '0.2rem' }}>Sign in to UniiHub</h1>
         <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-          Use your registered email address or 10-digit mobile number.
+          Enter your registered email address or 10-digit Indian mobile number.
         </p>
       </div>
+
       <ErrorMessage error={serverError} />
-      <form onSubmit={onSubmit} noValidate>
+
+      <form onSubmit={onSubmit} className="stack-tight" noValidate>
         <FormField
-          label="Email or 10-digit mobile"
+          label="Email or 10-Digit Mobile"
           name="identifier"
           type="text"
           autoComplete="username"
@@ -63,6 +69,7 @@ export default function LoginPage() {
           label="Password"
           name="password"
           type="password"
+          placeholder="••••••••"
           autoComplete="current-password"
           value={form.password}
           onChange={onChange}
@@ -71,13 +78,14 @@ export default function LoginPage() {
         <div className="auth-forgot-row">
           <Link to="/forgot-password">Forgot password? Reset via OTP</Link>
         </div>
-        <Button block type="submit" loading={submitting} loadingText="Logging in…">
-          Log in
+        <Button block size="lg" type="submit" loading={submitting} loadingText="Signing in…">
+          Sign In →
         </Button>
       </form>
+
       <p className="auth-switch">
-        New to UniiHub? <Link to="/register">Create a verified account</Link>
+        New to UniiHub? <Link to="/register">Create Account</Link>
       </p>
-    </div>
+    </AuthSplitShell>
   );
 }

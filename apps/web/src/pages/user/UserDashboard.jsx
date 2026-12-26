@@ -6,6 +6,7 @@ import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
 import Button from '../../components/Button.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import { IconBell, IconHome, IconShield, IconUsers } from '../../components/Icons.jsx';
 import Loader from '../../components/Loader.jsx';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
 import { PropertyCard, formatPrice, propertyApi } from '../../modules/property/index.js';
@@ -59,18 +60,77 @@ export default function UserDashboard() {
     loadAll();
   };
 
+  const firstName = (user.name || 'Buyer').split(' ')[0];
+  const unlockedCount = leads ? leads.filter((l) => l.contactUnlocked).length : 0;
+
   return (
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>Welcome, {user.name}</h1>
+          <h1>Welcome, {firstName}!</h1>
           <p className="text-muted" style={{ margin: 0 }}>
-            Personalized matches, saved homes, enquiries, site visits, and payment receipts.
+            Your verified home matches, shortlisted properties, site visits, and unlocked seller
+            contacts.
           </p>
         </div>
-        <Link to="/properties" className="btn btn-sm">
-          Search Properties
+        <Link to="/properties" className="btn">
+          Browse Verified Homes
         </Link>
+      </div>
+
+      {/* 4 Buyer KPI Cards */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <span className="kpi-icon tint-bronze">
+            <IconHome size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Matched Homes</small>
+            <div className="kpi-value-row">
+              <strong>{matches?.length ?? 0}</strong>
+              <span className="kpi-sub">Preference feed</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-icon tint-slate">
+            <IconShield size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Shortlisted</small>
+            <div className="kpi-value-row">
+              <strong>{shortlist?.length ?? 0}</strong>
+              <span className="kpi-sub">Compare up to {MAX_COMPARE_PROPERTIES}</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-icon tint-olive">
+            <IconUsers size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Enquiries &amp; Unlocks</small>
+            <div className="kpi-value-row">
+              <strong>{leads?.length ?? 0}</strong>
+              <span className="kpi-sub">{unlockedCount} unlocked</span>
+            </div>
+          </div>
+        </div>
+
+        <div className="kpi-card">
+          <span className="kpi-icon tint-sand">
+            <IconBell size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Match Alerts</small>
+            <div className="kpi-value-row">
+              <strong>{notifs.unreadCount}</strong>
+              <span className="kpi-sub">Unread alerts</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="tab-bar" role="tablist" aria-label="Buyer sections">

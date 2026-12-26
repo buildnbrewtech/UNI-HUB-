@@ -20,6 +20,7 @@ import {
 import Button from '../../components/Button.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import { IconCreditCard, IconHome, IconShield, IconUsers } from '../../components/Icons.jsx';
 import Loader from '../../components/Loader.jsx';
 import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
 
@@ -121,6 +122,58 @@ export default function AdminDashboard() {
         >
           Run 15-Day Expiry Sweep
         </Button>
+      </div>
+
+      {/* Executive Admin KPI Strip */}
+      <div className="kpi-grid">
+        <div className="kpi-card">
+          <span className="kpi-icon tint-bronze">
+            <IconHome size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Pending Listings</small>
+            <div className="kpi-value-row">
+              <strong>{queue?.length ?? 0}</strong>
+              <span className="kpi-sub">Moderation queue</span>
+            </div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-icon tint-olive">
+            <IconShield size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Pending Identity KYC</small>
+            <div className="kpi-value-row">
+              <strong>{identityQueue?.length ?? 0}</strong>
+              <span className="kpi-sub">Private storage</span>
+            </div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-icon tint-slate">
+            <IconUsers size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Registered Accounts</small>
+            <div className="kpi-value-row">
+              <strong>{users?.length ?? 0}</strong>
+              <span className="kpi-sub">{sellers?.length ?? 0} sellers</span>
+            </div>
+          </div>
+        </div>
+        <div className="kpi-card">
+          <span className="kpi-icon tint-sand">
+            <IconCreditCard size={20} />
+          </span>
+          <div className="kpi-meta">
+            <small>Payment Orders</small>
+            <div className="kpi-value-row">
+              <strong>{payments?.length ?? 0}</strong>
+              <span className="kpi-sub">{reports?.length ?? 0} open reports</span>
+            </div>
+          </div>
+        </div>
       </div>
 
       <div className="tab-bar" role="tablist" aria-label="Admin sections">

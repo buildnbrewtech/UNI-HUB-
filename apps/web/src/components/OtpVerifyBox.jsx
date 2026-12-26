@@ -6,8 +6,7 @@ import FormField from './FormField.jsx';
 import ErrorMessage from './ErrorMessage.jsx';
 
 /**
- * Reusable mobile OTP verification box (registration, password reset, phone change).
- * Calls onVerified({ phone, verificationToken }) once verified.
+ * Reusable mobile OTP verification box with +91 Indian prefix pill.
  */
 export default function OtpVerifyBox({
   purpose,
@@ -17,7 +16,7 @@ export default function OtpVerifyBox({
   onVerified,
   onResetVerification,
   phoneError,
-  label = 'Mobile number (10 digits)',
+  label = 'Mobile Number',
 }) {
   const { sendOtp, verifyOtp } = useAuth();
   const [otp, setOtp] = useState('');
@@ -89,7 +88,7 @@ export default function OtpVerifyBox({
       <div className="field">
         <label>{label}</label>
         <div className="otp-verified-row">
-          <span className="badge badge-approved">Verified: +91 {verifiedPhone}</span>
+          <span className="badge badge-approved">✓ Verified: +91 {verifiedPhone}</span>
           <Button type="button" variant="outline" size="sm" onClick={handleChangeNumber}>
             Change
           </Button>
@@ -101,20 +100,27 @@ export default function OtpVerifyBox({
   return (
     <div className="otp-box">
       <div className="otp-row">
-        <FormField
-          label={label}
-          name="phone"
-          type="tel"
-          inputMode="numeric"
-          placeholder="9876543210"
-          value={phone}
-          disabled={otpSent && busy}
-          onChange={(e) => {
-            onPhoneChange(e.target.value);
-            if (otpSent) setOtpSent(false);
-          }}
-          error={phoneError}
-        />
+        <div className="field">
+          <label htmlFor={`otp-phone-${purpose}`}>{label}</label>
+          <div className={`phone-input-group ${phoneError ? 'has-error' : ''}`}>
+            <span className="phone-prefix">+91</span>
+            <input
+              id={`otp-phone-${purpose}`}
+              name="phone"
+              type="tel"
+              inputMode="numeric"
+              placeholder="98765 43210"
+              value={phone}
+              disabled={otpSent && busy}
+              onChange={(e) => {
+                onPhoneChange(e.target.value);
+                if (otpSent) setOtpSent(false);
+              }}
+            />
+          </div>
+          {phoneError && <small className="field-error">{phoneError}</small>}
+        </div>
+
         <Button
           type="button"
           variant="brand-outline"
@@ -129,19 +135,17 @@ export default function OtpVerifyBox({
 
       {devOtp && (
         <div className="alert alert-info otp-dev-hint">
-          Dev mode OTP: <strong>{devOtp}</strong>{' '}
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => setOtp(devOtp)}
-          >
-            Fill OTP
+          <span>
+            Dev mode OTP: <strong>{devOtp}</strong>
+          </span>
+          <button type="button" className="link-btn" onClick={() => setOtp(devOtp)}>
+            Auto-fill OTP
           </button>
         </div>
       )}
 
       {otpSent && (
-        <div className="otp-row">
+        <div className="otp-row" style={{ marginTop: '0.55rem' }}>
           <FormField
             label="Enter 6-digit OTP"
             name="otp"

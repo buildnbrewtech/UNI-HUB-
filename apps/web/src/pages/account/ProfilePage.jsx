@@ -17,8 +17,9 @@ import { useAuth } from '../../app/AuthContext.jsx';
 import { filesApi, verificationApi } from '../../lib/coreApi.js';
 import { homeDashboardFor } from '../../lib/dashboard.js';
 import Button from '../../components/Button.jsx';
-import FormField from '../../components/FormField.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import FormField from '../../components/FormField.jsx';
+import { IconHome, IconMap, IconShield } from '../../components/Icons.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
 
 const splitCsv = (text) =>
@@ -28,18 +29,25 @@ const splitCsv = (text) =>
     .filter(Boolean);
 
 const joinCsv = (arr) => (Array.isArray(arr) ? arr.join(', ') : '');
-
 const formatOption = (val) => String(val).replace(/_/g, ' ');
 
-function TypeCheckboxes({ selected = [], onToggle, error }) {
+function getInitials(name = '') {
+  const parts = String(name).trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'U';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+function TypeTiles({ selected = [], onToggle, error }) {
   return (
     <div className="field">
-      <label>Property types</label>
-      <div className="chip-group">
+      <label>Preferred Property Modules / Types</label>
+      <div className="select-tile-grid">
         {PROPERTY_TYPES.map((type) => {
           const active = selected.includes(type);
+          const IconComp = type === 'plot' ? IconMap : IconHome;
           return (
-            <label key={type} className={`chip ${active ? 'active' : ''}`}>
+            <label key={type} className={`select-tile ${active ? 'active' : ''}`}>
               <input
                 type="checkbox"
                 checked={active}
@@ -47,7 +55,22 @@ function TypeCheckboxes({ selected = [], onToggle, error }) {
                   onToggle(active ? selected.filter((t) => t !== type) : [...selected, type])
                 }
               />
-              {type}
+              <span className="select-tile-head">
+                <span className="select-tile-icon">
+                  <IconComp size={16} />
+                </span>
+                <span className="select-tile-check" aria-hidden="true">
+                  ✓
+                </span>
+              </span>
+              <strong style={{ textTransform: 'capitalize' }}>{type}</strong>
+              <small>
+                {type === 'plot'
+                  ? 'NA plots & layout parcels'
+                  : type === 'commercial'
+                    ? 'Shops & office spaces'
+                    : `Verified ${type}s`}
+              </small>
             </label>
           );
         })}
@@ -64,8 +87,9 @@ export default function ProfilePage() {
   const isOnboarding = searchParams.get('onboarding') === '1';
   const showRolePrefs = hasRole(ROLES.USER, ROLES.OWNER, ROLES.BROKER);
   const [activeTab, setActiveTab] = useState(
-    isOnboarding || showRolePrefs ? 'preferences' : 'account',
+    isOnboarding || !showRolePrefs ? 'account' : 'account',
   );
+  const [tab, setTab] = useState(isOnboarding ? 'preferences' : activeTab);
   const [kycBusy, setKycBusy] = useState(false);
   const [kycMsg, setKycMsg] = useState('');
   const [kycErr, setKycErr] = useState(null);
@@ -148,7 +172,7 @@ export default function ProfilePage() {
       setChangingPhone(false);
       setNewPhone('');
       setVerifiedNewPhone({ phone: '', token: '' });
-      setProfileSaved('Profile updated.');
+      setProfileSaved('Account settings saved.');
     } catch (err) {
       if (err.details) setProfileErrors(err.details);
       setProfileServerErr(err);
@@ -215,7 +239,7 @@ export default function ProfilePage() {
 
   const kycStatus = user.identityVerification?.status || 'none';
   const kycBadgeClass =
-    kycStatus === 'approved'
+    kycStatus === 'approved' || kycStatus === 'verified'
       ? 'badge-approved'
       : kycStatus === 'rejected'
         ? 'badge-rejected'
@@ -225,14 +249,11 @@ export default function ProfilePage() {
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>{isOnboarding ? 'Set up your preferences' : 'Profile & preferences'}</h1>
-          <p className="text-muted">
-            Roles:{' '}
-            {user.roles.map((r) => (
-              <span key={r} className="badge badge-approved role-pill">
-                {r}
-              </span>
-            ))}
+          <h1>{isOnboarding ? 'Tell us about your property preferences' : 'Account Settings'}</h1>
+          <p className="text-muted" style={{ margin: 0 }}>
+            {isOnboarding
+              ? 'This information personalizes your UniiHub matches, alerts, and workspace.'
+              : 'Manage your profile details, role preferences, and private identity KYC.'}
           </p>
         </div>
         {isOnboarding && (
@@ -242,59 +263,206 @@ export default function ProfilePage() {
             size="sm"
             onClick={() => navigate(homeDashboardFor(user))}
           >
-            Skip for now
+            Skip for now →
           </Button>
         )}
       </div>
 
+      {/* Underlined Settings Tabs (Reference Panel 11) */}
       {!isOnboarding && (
-        <div className="tab-bar" role="tablist" aria-label="Profile sections">
+        <div className="tab-bar" role="tablist" aria-label="Account settings tabs">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'account'}
+            className={`tab-btn ${tab === 'account' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('account');
+              setTab('account');
+            }}
+          >
+            General Profile
+          </button>
           {showRolePrefs && (
             <button
               type="button"
               role="tab"
-              aria-selected={activeTab === 'preferences'}
-              className={`tab-btn ${activeTab === 'preferences' ? 'active' : ''}`}
-              onClick={() => setActiveTab('preferences')}
+              aria-selected={tab === 'preferences'}
+              className={`tab-btn ${tab === 'preferences' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveTab('preferences');
+                setTab('preferences');
+              }}
             >
-              Role preferences
+              Role Preferences
             </button>
           )}
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'account'}
-            className={`tab-btn ${activeTab === 'account' ? 'active' : ''}`}
-            onClick={() => setActiveTab('account')}
+            aria-selected={tab === 'kyc'}
+            className={`tab-btn ${tab === 'kyc' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveTab('kyc');
+              setTab('kyc');
+            }}
           >
-            Account details
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'kyc'}
-            className={`tab-btn ${activeTab === 'kyc' ? 'active' : ''}`}
-            onClick={() => setActiveTab('kyc')}
-          >
-            Private identity KYC
+            Private Identity KYC
           </button>
         </div>
       )}
 
-      {showRolePrefs && (isOnboarding || activeTab === 'preferences') && (
-        <form className="card stack" onSubmit={handlePreferencesSave} noValidate>
-          <div>
-            <h2>Role preferences</h2>
-            <p className="text-muted">
-              Used to personalize your matches, alerts, and seller dashboard.
-            </p>
+      {/* 1. GENERAL PROFILE TWO-COLUMN CARD (Reference Panel 11) */}
+      {!isOnboarding && tab === 'account' && (
+        <form className="card stack" onSubmit={handleProfileSave} noValidate>
+          <ErrorMessage error={profileServerErr} />
+          {profileSaved && <div className="alert alert-success">{profileSaved}</div>}
+
+          <div className="settings-two-col">
+            <div className="stack-tight">
+              <div className="form-grid">
+                <FormField
+                  label="Full Name"
+                  name="name"
+                  value={profile.name}
+                  onChange={(e) => setProfile({ ...profile, name: e.target.value })}
+                  error={profileErrors.name}
+                />
+                <FormField
+                  label="Email Address"
+                  name="email"
+                  type="email"
+                  value={profile.email}
+                  onChange={(e) => setProfile({ ...profile, email: e.target.value })}
+                  error={profileErrors.email}
+                />
+                <FormField
+                  label="Primary City"
+                  name="city"
+                  placeholder="Pune, Maharashtra"
+                  value={profile.city}
+                  onChange={(e) => setProfile({ ...profile, city: e.target.value })}
+                  error={profileErrors.city}
+                />
+
+                <div className="field">
+                  <label>Verified Phone Number</label>
+                  {!changingPhone ? (
+                    <div className="otp-verified-row">
+                      <span>
+                        {user.phone ? `+91 ${user.phone}` : 'Not set'}{' '}
+                        {user.mobileVerified && (
+                          <span className="badge badge-approved">Verified</span>
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setChangingPhone(true)}
+                      >
+                        {user.phone ? 'Change' : 'Verify'}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div>
+                      <OtpVerifyBox
+                        purpose={OTP_PURPOSES.CHANGE_PHONE}
+                        label="New Mobile Number"
+                        phone={newPhone}
+                        onPhoneChange={(val) => {
+                          setNewPhone(val);
+                          setVerifiedNewPhone({ phone: '', token: '' });
+                        }}
+                        verifiedPhone={verifiedNewPhone.phone}
+                        onVerified={({ phone, verificationToken }) => {
+                          setNewPhone(phone);
+                          setVerifiedNewPhone({ phone, token: verificationToken });
+                          setProfileErrors((prev) => ({ ...prev, phone: undefined }));
+                        }}
+                        onResetVerification={() => setVerifiedNewPhone({ phone: '', token: '' })}
+                        phoneError={profileErrors.phone}
+                      />
+                      <button
+                        type="button"
+                        className="link-btn"
+                        onClick={() => {
+                          setChangingPhone(false);
+                          setNewPhone('');
+                          setVerifiedNewPhone({ phone: '', token: '' });
+                          setProfileErrors((prev) => ({ ...prev, phone: undefined }));
+                        }}
+                      >
+                        Cancel mobile change
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="span-2">
+                  <FormField
+                    as="textarea"
+                    rows={3}
+                    label="Bio / Agency Note"
+                    name="bio"
+                    placeholder="Brief introduction about your agency or property profile"
+                    value={profile.bio}
+                    onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
+                    error={profileErrors.bio}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Right Identity Monogram & Trust Card (Reference Panel 11) */}
+            <aside className="settings-avatar-card">
+              <span className="settings-big-monogram">{getInitials(user.name)}</span>
+              <div>
+                <strong>{user.name}</strong>
+                <div style={{ marginTop: '0.25rem' }}>
+                  {user.roles.map((r) => (
+                    <span key={r} className="badge badge-sponsored role-pill">
+                      {r}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              <small className="text-muted">
+                KYC Status: <strong style={{ textTransform: 'capitalize' }}>{kycStatus}</strong>
+              </small>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setTab('kyc')}
+              >
+                Manage Private KYC
+              </Button>
+            </aside>
           </div>
+
+          <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
+            <Button type="submit" loading={savingProfile} loadingText="Saving…">
+              Save Changes
+            </Button>
+          </div>
+        </form>
+      )}
+
+      {/* 2. ROLE PREFERENCES & SELECTABLE PROPERTY TILES (Reference Panels 4 & 5) */}
+      {showRolePrefs && (isOnboarding || tab === 'preferences') && (
+        <form className="card stack" onSubmit={handlePreferencesSave} noValidate>
           <ErrorMessage error={prefServerErr} />
           {prefSaved && <div className="alert alert-success">{prefSaved}</div>}
 
           {hasRole(ROLES.USER) && (
-            <section className="pref-section">
-              <h3>Buyer / Tenant preferences</h3>
+            <section className="stack-tight">
+              <h3>Buyer / Tenant Match Preferences</h3>
+              <TypeTiles
+                selected={userPrefs.propertyTypes}
+                onToggle={(types) => setUserPrefs({ ...userPrefs, propertyTypes: types })}
+                error={prefErrors['user.propertyTypes']}
+              />
               <div className="form-grid">
                 <FormField
                   as="select"
@@ -325,7 +493,7 @@ export default function ProfilePage() {
                   ))}
                 </FormField>
                 <FormField
-                  label="Preferred cities (comma-separated)"
+                  label="Preferred Cities (comma-separated)"
                   name="preferredCities"
                   placeholder="Pune, Mumbai"
                   value={userPrefs.citiesCsv}
@@ -333,15 +501,15 @@ export default function ProfilePage() {
                   error={prefErrors['user.preferredCities']}
                 />
                 <FormField
-                  label="Preferred areas / localities (comma-separated)"
+                  label="Preferred Localities (comma-separated)"
                   name="preferredLocalities"
-                  placeholder="Baner, Wakad"
+                  placeholder="Baner, Wakad, Kalyani Nagar"
                   value={userPrefs.localitiesCsv}
                   onChange={(e) => setUserPrefs({ ...userPrefs, localitiesCsv: e.target.value })}
                   error={prefErrors['user.preferredLocalities']}
                 />
                 <FormField
-                  label="Minimum budget (₹)"
+                  label="Minimum Budget (₹)"
                   name="budgetMin"
                   type="number"
                   min="0"
@@ -350,7 +518,7 @@ export default function ProfilePage() {
                   error={prefErrors['user.budgetMin']}
                 />
                 <FormField
-                  label="Maximum budget (₹)"
+                  label="Maximum Budget (₹)"
                   name="budgetMax"
                   type="number"
                   min="0"
@@ -358,16 +526,9 @@ export default function ProfilePage() {
                   onChange={(e) => setUserPrefs({ ...userPrefs, budgetMax: e.target.value })}
                   error={prefErrors['user.budgetMax']}
                 />
-                <div className="span-2">
-                  <TypeCheckboxes
-                    selected={userPrefs.propertyTypes}
-                    onToggle={(types) => setUserPrefs({ ...userPrefs, propertyTypes: types })}
-                    error={prefErrors['user.propertyTypes']}
-                  />
-                </div>
                 <FormField
                   as="select"
-                  label="New match alerts"
+                  label="New Match Alerts"
                   name="alertFrequency"
                   value={userPrefs.alertFrequency}
                   onChange={(e) => setUserPrefs({ ...userPrefs, alertFrequency: e.target.value })}
@@ -384,11 +545,16 @@ export default function ProfilePage() {
           )}
 
           {hasRole(ROLES.OWNER) && (
-            <section className="pref-section">
-              <h3>Property Owner preferences</h3>
+            <section className="stack-tight">
+              <h3>Property Owner Setup</h3>
+              <TypeTiles
+                selected={ownerPrefs.propertyTypes}
+                onToggle={(types) => setOwnerPrefs({ ...ownerPrefs, propertyTypes: types })}
+                error={prefErrors['owner.propertyTypes']}
+              />
               <div className="form-grid">
                 <FormField
-                  label="Cities where you own property (comma-separated)"
+                  label="Cities Where You Own Property"
                   name="ownerCities"
                   placeholder="Pune, Bengaluru"
                   value={ownerPrefs.citiesCsv}
@@ -397,7 +563,7 @@ export default function ProfilePage() {
                 />
                 <FormField
                   as="select"
-                  label="Selling / renting timeline"
+                  label="Selling / Renting Timeline"
                   name="timeline"
                   value={ownerPrefs.timeline}
                   onChange={(e) => setOwnerPrefs({ ...ownerPrefs, timeline: e.target.value })}
@@ -411,7 +577,7 @@ export default function ProfilePage() {
                 </FormField>
                 <FormField
                   as="select"
-                  label="Preferred contact hours"
+                  label="Preferred Contact Hours"
                   name="preferredContactWindow"
                   value={ownerPrefs.preferredContactWindow}
                   onChange={(e) =>
@@ -425,37 +591,32 @@ export default function ProfilePage() {
                     </option>
                   ))}
                 </FormField>
-                <div className="span-2">
-                  <TypeCheckboxes
-                    selected={ownerPrefs.propertyTypes}
-                    onToggle={(types) => setOwnerPrefs({ ...ownerPrefs, propertyTypes: types })}
-                    error={prefErrors['owner.propertyTypes']}
-                  />
-                </div>
               </div>
             </section>
           )}
 
           {hasRole(ROLES.BROKER) && (
-            <section className="pref-section">
-              <h3>Broker / Agency details & preferences</h3>
+            <section className="stack-tight">
+              <h3>Agency / Broker Details</h3>
               <div className="form-grid">
                 <FormField
-                  label="Agency / firm name"
+                  label="Agency / Firm Name"
                   name="agencyName"
+                  placeholder="Skyline Realty Pvt. Ltd."
                   value={brokerPrefs.agencyName}
                   onChange={(e) => setBrokerPrefs({ ...brokerPrefs, agencyName: e.target.value })}
                   error={prefErrors['broker.agencyName']}
                 />
                 <FormField
-                  label="RERA registration number (optional)"
+                  label="RERA Registration Number (Optional)"
                   name="reraNumber"
+                  placeholder="A52100012345"
                   value={brokerPrefs.reraNumber}
                   onChange={(e) => setBrokerPrefs({ ...brokerPrefs, reraNumber: e.target.value })}
                   error={prefErrors['broker.reraNumber']}
                 />
                 <FormField
-                  label="Operating cities (comma-separated)"
+                  label="Operating Cities (comma-separated)"
                   name="operatingCities"
                   placeholder="Pune, Mumbai"
                   value={brokerPrefs.citiesCsv}
@@ -463,9 +624,9 @@ export default function ProfilePage() {
                   error={prefErrors['broker.operatingCities']}
                 />
                 <FormField
-                  label="Operating areas (comma-separated)"
+                  label="Operating Localities (comma-separated)"
                   name="operatingLocalities"
-                  placeholder="Kharadi, Hinjewadi"
+                  placeholder="Baner, Kharadi, Hinjewadi"
                   value={brokerPrefs.localitiesCsv}
                   onChange={(e) =>
                     setBrokerPrefs({ ...brokerPrefs, localitiesCsv: e.target.value })
@@ -473,7 +634,7 @@ export default function ProfilePage() {
                   error={prefErrors['broker.operatingLocalities']}
                 />
                 <FormField
-                  label="Years of experience"
+                  label="Years of Experience"
                   name="experienceYears"
                   type="number"
                   min="0"
@@ -484,195 +645,103 @@ export default function ProfilePage() {
                   }
                   error={prefErrors['broker.experienceYears']}
                 />
-                <div className="span-2">
-                  <TypeCheckboxes
-                    selected={brokerPrefs.specializations}
-                    onToggle={(types) =>
-                      setBrokerPrefs({ ...brokerPrefs, specializations: types })
-                    }
-                    error={prefErrors['broker.specializations']}
-                  />
-                </div>
               </div>
+              <TypeTiles
+                selected={brokerPrefs.specializations}
+                onToggle={(types) => setBrokerPrefs({ ...brokerPrefs, specializations: types })}
+                error={prefErrors['broker.specializations']}
+              />
             </section>
           )}
 
-          <div className="form-actions">
-            <Button
-              type="submit"
-              loading={savingPrefs}
-              loadingText="Saving preferences…"
-            >
-              {isOnboarding ? 'Save & continue to dashboard' : 'Save preferences'}
+          <div className="info-callout">
+            <span className="info-callout-dot" aria-hidden="true">
+              i
+            </span>
+            <span>You can update these preferences anytime from Settings.</span>
+          </div>
+
+          <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
+            <Button type="submit" loading={savingPrefs} loadingText="Saving preferences…">
+              {isOnboarding ? 'Continue to Workspace →' : 'Save Preferences'}
             </Button>
           </div>
         </form>
       )}
 
-      {!isOnboarding && activeTab === 'account' && (
-        <form className="card stack" onSubmit={handleProfileSave} noValidate>
-          <h2>Account details</h2>
-          <ErrorMessage error={profileServerErr} />
-          {profileSaved && <div className="alert alert-success">{profileSaved}</div>}
-
-          <div className="form-grid">
-            <FormField
-              label="Full name"
-              name="name"
-              value={profile.name}
-              onChange={(e) => setProfile({ ...profile, name: e.target.value })}
-              error={profileErrors.name}
-            />
-            <FormField
-              label="Email"
-              name="email"
-              type="email"
-              value={profile.email}
-              onChange={(e) => setProfile({ ...profile, email: e.target.value })}
-              error={profileErrors.email}
-            />
-            <FormField
-              label="City"
-              name="city"
-              value={profile.city}
-              onChange={(e) => setProfile({ ...profile, city: e.target.value })}
-              error={profileErrors.city}
-            />
-
-            <div className="field">
-              <label>Mobile number</label>
-              {!changingPhone ? (
-                <div className="otp-verified-row">
-                  <span>
-                    {user.phone ? `+91 ${user.phone}` : 'Not set'}{' '}
-                    {user.mobileVerified && <span className="badge badge-approved">Verified</span>}
-                  </span>
-                  <button
-                    type="button"
-                    className="btn btn-sm btn-outline"
-                    onClick={() => setChangingPhone(true)}
-                  >
-                    {user.phone ? 'Change mobile' : 'Verify mobile'}
-                  </button>
-                </div>
-              ) : (
-                <div>
-                  <OtpVerifyBox
-                    purpose={OTP_PURPOSES.CHANGE_PHONE}
-                    label="New 10-digit mobile number"
-                    phone={newPhone}
-                    onPhoneChange={(val) => {
-                      setNewPhone(val);
-                      setVerifiedNewPhone({ phone: '', token: '' });
-                    }}
-                    verifiedPhone={verifiedNewPhone.phone}
-                    onVerified={({ phone, verificationToken }) => {
-                      setNewPhone(phone);
-                      setVerifiedNewPhone({ phone, token: verificationToken });
-                      setProfileErrors((prev) => ({ ...prev, phone: undefined }));
-                    }}
-                    onResetVerification={() => setVerifiedNewPhone({ phone: '', token: '' })}
-                    phoneError={profileErrors.phone}
-                  />
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      setChangingPhone(false);
-                      setNewPhone('');
-                      setVerifiedNewPhone({ phone: '', token: '' });
-                      setProfileErrors((prev) => ({ ...prev, phone: undefined }));
-                    }}
-                  >
-                    Cancel mobile change
-                  </button>
-                </div>
-              )}
-            </div>
-
-            <div className="span-2">
-              <FormField
-                as="textarea"
-                rows={3}
-                label="Short bio"
-                name="bio"
-                value={profile.bio}
-                onChange={(e) => setProfile({ ...profile, bio: e.target.value })}
-                error={profileErrors.bio}
-              />
-            </div>
-          </div>
-
-          <div className="form-actions">
-            <Button type="submit" loading={savingProfile} loadingText="Saving…">
-              Update profile
-            </Button>
-          </div>
-        </form>
-      )}
-
-      {!isOnboarding && activeTab === 'kyc' && (
+      {/* 3. PRIVATE IDENTITY KYC */}
+      {!isOnboarding && tab === 'kyc' && (
         <div className="card stack">
-          <div>
-            <h2>Identity verification (Private KYC)</h2>
-            <p className="text-muted">
-              Stored in private authenticated storage — visible only to you and UniiHub admins via
-              short-lived signed links.
-            </p>
+          <div className="row-between">
+            <div>
+              <h2>Identity Verification (Private KYC)</h2>
+              <p className="text-muted" style={{ margin: 0 }}>
+                Encrypted private storage — accessible only to you and UniiHub Admins via
+                short-lived signed links.
+              </p>
+            </div>
+            <span className={`badge ${kycBadgeClass}`}>
+              <IconShield size={13} /> {kycStatus}
+            </span>
           </div>
+
           <ErrorMessage error={kycErr} />
           {kycMsg && <div className="alert alert-success">{kycMsg}</div>}
-          <p>
-            Status:{' '}
-            <span className={`badge ${kycBadgeClass}`}>
-              {kycStatus}
-            </span>
-            {user.identityVerification?.note && (
-              <span className="text-muted"> — {user.identityVerification.note}</span>
-            )}
-          </p>
-          <div className="row-actions">
-            <input
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.webp"
-              disabled={kycBusy}
-              onChange={async (e) => {
-                const file = e.target.files?.[0];
-                e.target.value = '';
-                if (!file) return;
-                setKycBusy(true);
-                setKycErr(null);
-                setKycMsg('');
-                try {
-                  const uploaded = await filesApi.upload(file, FILE_CATEGORIES.IDENTITY_DOC);
-                  await verificationApi.submitIdentity(uploaded.id);
-                  await refreshUser();
-                  setKycMsg('Identity document uploaded for admin verification.');
-                } catch (err) {
-                  setKycErr(err);
-                } finally {
-                  setKycBusy(false);
-                }
-              }}
-            />
-            {user.identityVerification?.documentFile && (
-              <button
-                type="button"
-                className="btn btn-sm btn-outline"
-                onClick={async () => {
+
+          {user.identityVerification?.note && (
+            <div className="alert alert-info">
+              <strong>Admin review note:</strong> {user.identityVerification.note}
+            </div>
+          )}
+
+          <div className="card-subtle stack-tight">
+            <label style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
+              Upload Government Photo ID (PDF, JPG, PNG, WEBP · Max 10 MB)
+            </label>
+            <div className="row-actions">
+              <input
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                disabled={kycBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  setKycBusy(true);
+                  setKycErr(null);
+                  setKycMsg('');
                   try {
-                    const link = await filesApi.getPrivateLink(
-                      user.identityVerification.documentFile,
-                    );
-                    window.open(link.url, '_blank', 'noopener,noreferrer');
+                    const uploaded = await filesApi.upload(file, FILE_CATEGORIES.IDENTITY_DOC);
+                    await verificationApi.submitIdentity(uploaded.id);
+                    await refreshUser();
+                    setKycMsg('Identity document uploaded for admin verification.');
                   } catch (err) {
                     setKycErr(err);
+                  } finally {
+                    setKycBusy(false);
                   }
                 }}
-              >
-                Preview my uploaded ID (short-lived link)
-              </button>
-            )}
+              />
+              {user.identityVerification?.documentFile && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={async () => {
+                    try {
+                      const link = await filesApi.getPrivateLink(
+                        user.identityVerification.documentFile,
+                      );
+                      window.open(link.url, '_blank', 'noopener,noreferrer');
+                    } catch (err) {
+                      setKycErr(err);
+                    }
+                  }}
+                >
+                  Preview My Uploaded ID (Short-Lived Link)
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       )}

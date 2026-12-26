@@ -1,19 +1,32 @@
-export default function StepIndicator({ steps = [], currentStep = 0, onStepSelect }) {
+export default function StepIndicator({ steps, currentStep, onStepSelect }) {
   return (
-    <nav className="stepper" aria-label="Form steps">
+    <nav className="dot-stepper" aria-label="Form progress">
       {steps.map((label, idx) => {
-        const state = idx === currentStep ? 'active' : idx < currentStep ? 'done' : '';
+        const isDone = idx < currentStep;
+        const isActive = idx === currentStep;
         return (
-          <button
+          <div
             key={label}
-            type="button"
-            className={`step-pill ${state}`}
-            aria-current={idx === currentStep ? 'step' : undefined}
-            onClick={() => onStepSelect?.(idx)}
+            className={`dot-step-item ${isActive ? 'active' : ''} ${isDone ? 'done' : ''}`}
           >
-            <span className="step-num">{idx < currentStep ? '✓' : idx + 1}</span>
-            <span>{label}</span>
-          </button>
+            <button
+              type="button"
+              className="dot-step-btn"
+              aria-current={isActive ? 'step' : undefined}
+              onClick={() => onStepSelect?.(idx)}
+            >
+              <span className="dot-step-node" aria-hidden="true">
+                {isDone ? '✓' : idx + 1}
+              </span>
+              <span className="dot-step-label">{label}</span>
+            </button>
+            {idx < steps.length - 1 && (
+              <span
+                className={`dot-step-line ${isDone ? 'done' : ''}`}
+                aria-hidden="true"
+              />
+            )}
+          </div>
         );
       })}
     </nav>

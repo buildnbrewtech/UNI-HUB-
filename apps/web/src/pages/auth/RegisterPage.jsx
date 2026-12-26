@@ -3,19 +3,36 @@ import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { OTP_PURPOSES, ROLES, validateRegister } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { homeDashboardFor, needsPreferenceOnboarding } from '../../lib/dashboard.js';
+import AuthSplitShell from '../../components/AuthSplitShell.jsx';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import FormField from '../../components/FormField.jsx';
+import { IconHome, IconShield, IconUsers } from '../../components/Icons.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
 import StepIndicator from '../../components/StepIndicator.jsx';
 
-const ROLE_CARDS = [
-  { value: ROLES.USER, label: 'Buy or Rent Property (Buyer / Tenant)' },
-  { value: ROLES.OWNER, label: 'List My Own Property (Direct Owner)' },
-  { value: ROLES.BROKER, label: 'List Properties as Broker / Agent' },
+const ROLE_TILES = [
+  {
+    value: ROLES.USER,
+    title: 'Buyer / Tenant',
+    subtitle: 'Search, shortlist & unlock homes',
+    icon: IconHome,
+  },
+  {
+    value: ROLES.OWNER,
+    title: 'Property Owner',
+    subtitle: 'List my own flat, house or plot',
+    icon: IconShield,
+  },
+  {
+    value: ROLES.BROKER,
+    title: 'Verified Broker',
+    subtitle: 'Manage client inventory & leads',
+    icon: IconUsers,
+  },
 ];
 
-const STEPS = ['Role & Mobile OTP', 'Account Details'];
+const STEPS = ['Select Role & OTP', 'Account Details'];
 
 export default function RegisterPage() {
   const { user, register } = useAuth();
@@ -69,11 +86,14 @@ export default function RegisterPage() {
   };
 
   return (
-    <div className="auth-card card stack-tight">
+    <AuthSplitShell
+      visualTitle="Verified Listings."
+      visualAccent="Stronger Trust."
+    >
       <div>
-        <h1>Create verified account</h1>
+        <h1 style={{ marginBottom: '0.2rem' }}>Create your account</h1>
         <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
-          One-time mobile OTP keeps UniiHub free of fake listings and spam.
+          Start browsing or listing verified Indian properties in minutes.
         </p>
       </div>
 
@@ -91,23 +111,36 @@ export default function RegisterPage() {
         {step === 0 && (
           <>
             <div className="field">
-              <label>I am joining UniiHub to</label>
-              <div className="role-options role-options-stack">
-                {ROLE_CARDS.map((opt) => (
-                  <label
-                    key={opt.value}
-                    className={`role-option ${form.role === opt.value ? 'active' : ''}`}
-                  >
-                    <input
-                      type="radio"
-                      name="role"
-                      value={opt.value}
-                      checked={form.role === opt.value}
-                      onChange={onChange}
-                    />
-                    {opt.label}
-                  </label>
-                ))}
+              <label>Choose your primary role</label>
+              <div className="select-tile-grid">
+                {ROLE_TILES.map((opt) => {
+                  const IconComp = opt.icon;
+                  const active = form.role === opt.value;
+                  return (
+                    <label
+                      key={opt.value}
+                      className={`select-tile ${active ? 'active' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="role"
+                        value={opt.value}
+                        checked={active}
+                        onChange={onChange}
+                      />
+                      <span className="select-tile-head">
+                        <span className="select-tile-icon">
+                          <IconComp size={17} />
+                        </span>
+                        <span className="select-tile-check" aria-hidden="true">
+                          ✓
+                        </span>
+                      </span>
+                      <strong>{opt.title}</strong>
+                      <small>{opt.subtitle}</small>
+                    </label>
+                  );
+                })}
               </div>
               {errors.role && <small className="field-error">{errors.role}</small>}
             </div>
@@ -130,9 +163,19 @@ export default function RegisterPage() {
               phoneError={errors.phone}
             />
 
+            <div className="info-callout">
+              <span className="info-callout-dot" aria-hidden="true">
+                i
+              </span>
+              <span>
+                Your mobile number is never shown on public listings. It unlocks only after
+                captured payment &amp; mutual consent.
+              </span>
+            </div>
+
             {verified.token && (
               <Button block type="button" onClick={() => setStep(1)}>
-                Continue to Account Details →
+                Continue →
               </Button>
             )}
           </>
@@ -148,17 +191,19 @@ export default function RegisterPage() {
             </div>
 
             <FormField
-              label="Full name"
+              label="Full Name"
               name="name"
+              placeholder="Rohan Kulkarni"
               autoComplete="name"
               value={form.name}
               onChange={onChange}
               error={errors.name}
             />
             <FormField
-              label="Email address"
+              label="Email"
               name="email"
               type="email"
+              placeholder="rohan@skylinepune.in"
               autoComplete="email"
               value={form.email}
               onChange={onChange}
@@ -169,6 +214,7 @@ export default function RegisterPage() {
               hint="Minimum 8 characters"
               name="password"
               type="password"
+              placeholder="••••••••"
               autoComplete="new-password"
               value={form.password}
               onChange={onChange}
@@ -176,6 +222,7 @@ export default function RegisterPage() {
             />
             <Button
               block
+              size="lg"
               type="submit"
               loading={submitting}
               loadingText="Creating account…"
@@ -187,8 +234,8 @@ export default function RegisterPage() {
       </form>
 
       <p className="auth-switch">
-        Already registered? <Link to="/login">Log in</Link>
+        Already have an account? <Link to="/login">Sign In</Link>
       </p>
-    </div>
+    </AuthSplitShell>
   );
 }
