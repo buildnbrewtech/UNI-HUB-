@@ -47,6 +47,9 @@ export default function Navbar() {
             <NavLink to="/properties?listingType=rent" onClick={close}>
               Rent
             </NavLink>
+            <NavLink to="/layouts" onClick={close}>
+              Plot Maps
+            </NavLink>
             <a href="/#plans" onClick={close}>
               Plans
             </a>

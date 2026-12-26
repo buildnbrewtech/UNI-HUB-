@@ -6,3 +6,8 @@ export { default as PropertyCard } from './PropertyCard.jsx';
 export { default as StatusBadge } from './StatusBadge.jsx';
 export { propertyApi } from './api.js';
 export { formatPrice, formatFullInr } from './format.js';
+export { plotMapApi } from './map/api.js';
+export { default as LayoutListPage } from './map/LayoutListPage.jsx';
+export { default as LayoutDetailPage } from './map/LayoutDetailPage.jsx';
+export { default as SellerLayoutSection } from './map/SellerLayoutSection.jsx';
+export { default as AdminPlotMapPanel } from './map/AdminPlotMapPanel.jsx';

@@ -5,7 +5,7 @@ import mongoose from 'mongoose';
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET = 'test-secret-phase1-accounts';
 process.env.OTP_DEV_ECHO = 'true';
-process.env.OTP_RESEND_COOLDOWN_SECONDS = '2';
+process.env.OTP_RESEND_COOLDOWN_SECONDS = '15';
 process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js');

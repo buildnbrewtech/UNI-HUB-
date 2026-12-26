@@ -9,10 +9,10 @@ import { paymentsRouter } from './core/payments/index.js';
 import { plansRouter } from './core/plans/index.js';
 import { usersRouter } from './core/users/index.js';
 import { verificationRouter } from './core/verification/index.js';
-import { propertyModule } from './modules/property/index.js';
+import { plotMapModule, propertyModule } from './modules/property/index.js';
 
 // Register business modules here.
-const modules = [propertyModule];
+const modules = [propertyModule, plotMapModule];
 
 export const apiRouter = Router();
 

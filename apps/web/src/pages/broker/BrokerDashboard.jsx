@@ -24,7 +24,12 @@ import {
 import Loader from '../../components/Loader.jsx';
 import PaymentCheckoutBox from '../../components/PaymentCheckoutBox.jsx';
 import PaymentHistoryPanel from '../../components/PaymentHistoryPanel.jsx';
-import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
+import {
+  SellerLayoutSection,
+  StatusBadge,
+  formatPrice,
+  propertyApi,
+} from '../../modules/property/index.js';
 
 function greetingForHour() {
   const hr = new Date().getHours();
@@ -428,7 +433,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
           className={`tab-btn ${section === 'plotmap' ? 'active' : ''}`}
           onClick={() => setSection('plotmap')}
         >
-          Plot Map · Soon
+          Plot Map
         </button>
         <button
           type="button"
@@ -1010,26 +1015,13 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
         </div>
       )}
 
-      {/* 5. PLOT MAP (COMING SOON) */}
+      {/* 5. PLOT MAP */}
       {section === 'plotmap' && (
-        <div className="card stack-tight">
-          <div className="row-between">
-            <h3>Interactive Plot Map Layout</h3>
-            <span className="badge badge-pending">Coming soon</span>
-          </div>
-          <p className="text-muted">
-            Premium accounts receive {PLANS.premium.maxLifetimeLayouts} layout request (up to{' '}
-            {PLANS.premium.maxPlotsPerLayout} plots drawn by UniiHub Admin) once per account.
-          </p>
-          <p style={{ margin: 0 }}>
-            <strong>Your eligibility:</strong>{' '}
-            {usage?.features?.layoutUsedAt
-              ? `Used on ${new Date(usage.features.layoutUsedAt).toLocaleDateString()}`
-              : isPremium
-                ? '1 layout request available (launching in Plot Map phase)'
-                : 'Requires an active Premium plan'}
-          </p>
-        </div>
+        <SellerLayoutSection
+          isPremium={isPremium}
+          layoutUsedAt={usage?.features?.layoutUsedAt}
+          onRefreshParent={loadListingsAndUsage}
+        />
       )}
 
       {/* 6. CRM (COMING SOON) */}

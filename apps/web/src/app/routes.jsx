@@ -17,6 +17,8 @@ import UserDashboard from '../pages/user/UserDashboard.jsx';
 import BrokerDashboard from '../pages/broker/BrokerDashboard.jsx';
 import AdminDashboard from '../pages/admin/AdminDashboard.jsx';
 import {
+  LayoutDetailPage,
+  LayoutListPage,
   PropertyComparePage,
   PropertyDetailPage,
   PropertyFormPage,
@@ -37,6 +39,9 @@ export default function AppRoutes() {
         <Route path="properties/compare" element={<PropertyComparePage />} />
         <Route path="properties/:id" element={<PropertyDetailPage />} />
         <Route path="s/:slug" element={<PropertyDetailPage />} />
+        <Route path="layouts" element={<LayoutListPage />} />
+        <Route path="layouts/:id" element={<LayoutDetailPage />} />
+        <Route path="l/:slug" element={<LayoutDetailPage />} />
         <Route path="login" element={<LoginPage />} />
         <Route path="register" element={<RegisterPage />} />
         <Route path="forgot-password" element={<ForgotPasswordPage />} />

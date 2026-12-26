@@ -22,7 +22,12 @@ import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import { IconCreditCard, IconHome, IconShield, IconUsers } from '../../components/Icons.jsx';
 import Loader from '../../components/Loader.jsx';
-import { StatusBadge, formatPrice, propertyApi } from '../../modules/property/index.js';
+import {
+  AdminPlotMapPanel,
+  StatusBadge,
+  formatPrice,
+  propertyApi,
+} from '../../modules/property/index.js';
 
 function defaultThirtyDaysIsoDate() {
   const d = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
@@ -183,6 +188,13 @@ export default function AdminDashboard() {
           onClick={() => setTab('listings')}
         >
           Listings ({queue?.length ?? 0})
+        </button>
+        <button
+          type="button"
+          className={`tab-btn ${tab === 'plotmaps' ? 'active' : ''}`}
+          onClick={() => setTab('plotmaps')}
+        >
+          Plot Maps
         </button>
         <button
           type="button"
@@ -405,6 +417,8 @@ export default function AdminDashboard() {
           ))}
         </div>
       )}
+
+      {tab === 'plotmaps' && <AdminPlotMapPanel />}
 
       {tab === 'verifications' && identityQueue && (
         <div className="stack">

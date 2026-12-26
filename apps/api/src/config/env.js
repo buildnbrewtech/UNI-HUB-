@@ -114,6 +114,7 @@ export const env = {
   ),
   privateLinkTtlSeconds: Number(process.env.PRIVATE_LINK_TTL_SECONDS) || 120,
   reconfirmIntervalDays: Number(process.env.RECONFIRM_INTERVAL_DAYS) || 15,
+  plotHoldHours: Number(process.env.PLOT_HOLD_HOURS) || 24,
   gstRatePercent,
   razorpay: {
     keyId: razorpayKeyId,

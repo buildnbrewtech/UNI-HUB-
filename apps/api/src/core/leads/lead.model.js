@@ -3,7 +3,10 @@ import { LEAD_KINDS, VISIT_SLOTS } from '@uniihub/shared';
 
 const leadSchema = new mongoose.Schema(
   {
-    property: { type: mongoose.Schema.Types.ObjectId, ref: 'Property', required: true, index: true },
+    property: { type: mongoose.Schema.Types.ObjectId, ref: 'Property', default: null, index: true },
+    layout: { type: mongoose.Schema.Types.ObjectId, ref: 'PlotLayout', default: null, index: true },
+    plot: { type: mongoose.Schema.Types.ObjectId, ref: 'Plot', default: null },
+    plotNumber: { type: String, trim: true, default: '' },
     buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     kind: { type: String, enum: Object.values(LEAD_KINDS), default: LEAD_KINDS.ENQUIRY },
