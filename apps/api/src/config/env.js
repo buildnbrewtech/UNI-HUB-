@@ -57,16 +57,31 @@ export function buildStorageConfig(rawEnv = process.env) {
       privateS3.secretAccessKey,
   );
 
+  const privateStorageProvider = String(rawEnv.PRIVATE_STORAGE_PROVIDER || '').trim().toLowerCase();
+  const useCloudinaryForPrivate = privateStorageProvider === 'cloudinary';
+
   if (prod) {
     const missing = [];
     if (!cloudinary.cloudName) missing.push('CLOUDINARY_CLOUD_NAME');
     if (!cloudinary.apiKey) missing.push('CLOUDINARY_API_KEY');
     if (!cloudinary.apiSecret) missing.push('CLOUDINARY_API_SECRET');
-    if (!privateS3.endpoint) missing.push('PRIVATE_S3_ENDPOINT');
-    if (!privateS3.region) missing.push('PRIVATE_S3_REGION');
-    if (!privateS3.bucket) missing.push('PRIVATE_S3_BUCKET');
-    if (!privateS3.accessKeyId) missing.push('PRIVATE_S3_ACCESS_KEY_ID');
-    if (!privateS3.secretAccessKey) missing.push('PRIVATE_S3_SECRET_ACCESS_KEY');
+
+    const anyS3Set = Boolean(
+      privateS3.endpoint ||
+        privateS3.region ||
+        privateS3.bucket ||
+        privateS3.accessKeyId ||
+        privateS3.secretAccessKey,
+    );
+    const requireS3 = !useCloudinaryForPrivate || anyS3Set;
+
+    if (requireS3) {
+      if (!privateS3.endpoint) missing.push('PRIVATE_S3_ENDPOINT');
+      if (!privateS3.region) missing.push('PRIVATE_S3_REGION');
+      if (!privateS3.bucket) missing.push('PRIVATE_S3_BUCKET');
+      if (!privateS3.accessKeyId) missing.push('PRIVATE_S3_ACCESS_KEY_ID');
+      if (!privateS3.secretAccessKey) missing.push('PRIVATE_S3_SECRET_ACCESS_KEY');
+    }
     if (missing.length > 0) {
       throw new Error(
         `Production startup refused: durable storage is required (local disk is disabled in production). Missing: ${missing.join(', ')}`,
@@ -74,7 +89,7 @@ export function buildStorageConfig(rawEnv = process.env) {
     }
   }
 
-  return { cloudinary, privateS3 };
+  return { cloudinary, privateS3, useCloudinaryForPrivate };
 }
 
 const storageConfig = buildStorageConfig(process.env);
@@ -93,11 +108,21 @@ const razorpayWebhookSecret = isConfiguredValue(process.env.RAZORPAY_WEBHOOK_SEC
   ? process.env.RAZORPAY_WEBHOOK_SECRET
   : '';
 
-if (isProduction && (!razorpayKeyId || !razorpayKeySecret || !razorpayWebhookSecret)) {
+if (isProduction && (!razorpayKeyId || !razorpayKeySecret)) {
   throw new Error(
-    'Production startup refused: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, and RAZORPAY_WEBHOOK_SECRET are required',
+    'Production startup refused: RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required',
   );
 }
+if (isProduction && !razorpayWebhookSecret) {
+  console.warn(
+    '[env] RAZORPAY_WEBHOOK_SECRET is not set. Checkout signature verification remains active, but POST /api/v1/payments/webhook will reject all webhook requests until configured.',
+  );
+}
+
+const normalizedClientOrigins = (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
+  .split(',')
+  .map((s) => s.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
 
 export const env = {
   nodeEnv,
@@ -111,11 +136,10 @@ export const env = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   sessionCookieName: process.env.SESSION_COOKIE_NAME || 'uniihub_session',
   csrfCookieName: process.env.CSRF_COOKIE_NAME || 'uniihub_csrf',
+  cookieSameSite: isProduction ? 'none' : 'lax',
+  cookieSecure: isProduction,
   sessionMaxAgeMs: Number(process.env.SESSION_MAX_AGE_MS) || 7 * 24 * 60 * 60 * 1000,
-  clientOrigins: (process.env.CLIENT_ORIGIN || 'http://localhost:5173')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean),
+  clientOrigins: normalizedClientOrigins,
   otpTtlSeconds:
     Number(process.env.OTP_TTL_SECONDS) ||
     (Number(process.env.OTP_EXPIRY_MINUTES) ? Number(process.env.OTP_EXPIRY_MINUTES) * 60 : 300),
@@ -133,6 +157,7 @@ export const env = {
   appBaseUrl: (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',')[0].trim(),
   cloudinary: storageConfig.cloudinary,
   privateS3: storageConfig.privateS3,
+  useCloudinaryForPrivate: storageConfig.useCloudinaryForPrivate,
   // Local disk directories are used ONLY when NODE_ENV !== 'production' and cloud credentials are unset
   privateStorageDir: path.resolve(
     process.env.PRIVATE_STORAGE_DIR || path.join(repoRoot, 'storage', 'private'),

@@ -12,13 +12,19 @@ import { apiRouter } from './routes.js';
 export function createApp() {
   const app = express();
 
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(helmet());
   app.use(
     cors({
       credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'Accept'],
+      optionsSuccessStatus: 204,
       origin: (origin, cb) => {
-        if (!origin || env.clientOrigins.includes(origin)) return cb(null, true);
+        if (!origin) return cb(null, true);
+        const normalized = String(origin).trim().replace(/\/+$/, '');
+        if (env.clientOrigins.includes(normalized)) return cb(null, true);
         cb(null, false);
       },
     }),

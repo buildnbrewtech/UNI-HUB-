@@ -11,6 +11,7 @@ import ErrorMessage from './ErrorMessage.jsx';
 export default function OtpVerifyBox({
   purpose,
   phone,
+  email = '',
   onPhoneChange,
   verifiedPhone,
   onVerified,
@@ -43,7 +44,12 @@ export default function OtpVerifyBox({
     setBusy(true);
     setError(null);
     try {
-      const res = await sendOtp({ phone: clean, purpose });
+      const cleanEmail = String(email || '').trim();
+      const res = await sendOtp({
+        phone: clean,
+        purpose,
+        ...(cleanEmail ? { email: cleanEmail } : {}),
+      });
       onPhoneChange(clean);
       setOtpSent(true);
       setOtp('');

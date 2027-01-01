@@ -70,7 +70,8 @@ export const otpService = {
       { upsert: true, returnDocument: 'after' },
     );
 
-    await smsService.sendOtp({ phone, otp, purpose });
+    const smsResult = await smsService.sendOtp({ phone, otp, purpose });
+    let emailResult = { delivered: false, skipped: true };
 
     const recipientEmail = rawEmail || targetUser?.email || '';
     if (recipientEmail) {
@@ -80,7 +81,7 @@ export const otpService = {
         [OTP_PURPOSES.CHANGE_PHONE]: 'mobile number change',
         login: 'account login',
       };
-      await emailService.sendTemplateEmailSafe({
+      emailResult = await emailService.sendTemplateEmailSafe({
         toEmail: recipientEmail,
         toName: targetUser?.name || '',
         template: 'auth_otp',
@@ -97,10 +98,21 @@ export const otpService = {
       });
     }
 
+    if (env.isProduction && !smsResult?.delivered && !emailResult?.delivered) {
+      throw new ApiError(
+        503,
+        'OTP delivery is unavailable. Please provide a valid email address or try again later.',
+      );
+    }
+
     return {
       phone,
       purpose,
       expiresInSeconds: env.otpTtlSeconds,
+      channels: {
+        sms: Boolean(smsResult?.delivered),
+        email: Boolean(emailResult?.delivered),
+      },
       ...(env.otpDevEcho && { devOtp: otp }),
     };
   },

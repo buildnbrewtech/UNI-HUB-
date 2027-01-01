@@ -1,20 +1,21 @@
 import { env } from '../../config/env.js';
 
+function baseCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: env.cookieSecure,
+    sameSite: env.cookieSameSite,
+    path: '/',
+  };
+}
+
 export function setSessionCookie(res, token) {
   res.cookie(env.sessionCookieName, token, {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
-    path: '/',
+    ...baseCookieOptions(),
     maxAge: env.sessionMaxAgeMs,
   });
 }
 
 export function clearSessionCookie(res) {
-  res.clearCookie(env.sessionCookieName, {
-    httpOnly: true,
-    secure: env.isProduction,
-    sameSite: 'lax',
-    path: '/',
-  });
+  res.clearCookie(env.sessionCookieName, baseCookieOptions());
 }

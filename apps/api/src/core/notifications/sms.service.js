@@ -24,6 +24,7 @@ export const smsService = {
       return { delivered: true, mode: 'sms_dev' };
     }
 
-    throw new ApiError(500, 'SMS provider is not configured');
+    // SMS gateway is intentionally optional when Brevo email OTP is used.
+    return { delivered: false, skipped: true, mode: 'sms_disabled' };
   },
 };

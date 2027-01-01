@@ -205,9 +205,21 @@ export default function RegisterPage() {
               {errors.persona && <small className="field-error">{errors.persona}</small>}
             </div>
 
+            <FormField
+              label="Email (for OTP & account alerts)"
+              name="email"
+              type="email"
+              placeholder="rohan@skylinepune.in"
+              autoComplete="email"
+              value={form.email}
+              onChange={onChange}
+              error={errors.email}
+            />
+
             <OtpVerifyBox
               purpose={OTP_PURPOSES.REGISTER}
               phone={form.phone}
+              email={form.email}
               onPhoneChange={(val) => {
                 setForm((f) => ({ ...f, phone: val }));
                 setVerified({ phone: '', token: '' });
@@ -258,16 +270,6 @@ export default function RegisterPage() {
               value={form.name}
               onChange={onChange}
               error={errors.name}
-            />
-            <FormField
-              label="Email"
-              name="email"
-              type="email"
-              placeholder="rohan@skylinepune.in"
-              autoComplete="email"
-              value={form.email}
-              onChange={onChange}
-              error={errors.email}
             />
             <FormField
               label="Password"

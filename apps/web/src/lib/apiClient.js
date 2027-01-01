@@ -1,4 +1,4 @@
-const BASE_URL = import.meta.env.VITE_API_URL || '/api/v1';
+const BASE_URL = (import.meta.env.VITE_API_URL || '/api/v1').trim().replace(/\/+$/, '');
 const CSRF_COOKIE = 'uniihub_csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
@@ -9,6 +9,7 @@ try {
 }
 
 let cachedCsrfToken = '';
+let csrfInflight = null;
 
 function readCookie(name) {
   if (typeof document === 'undefined') return '';
@@ -19,6 +20,25 @@ function readCookie(name) {
   return match ? decodeURIComponent(match.slice(name.length + 1)) : '';
 }
 
+async function fetchFreshCsrfToken() {
+  if (csrfInflight) return csrfInflight;
+  csrfInflight = (async () => {
+    try {
+      const res = await fetch(new URL(`${BASE_URL}/auth/csrf`, window.location.origin), {
+        method: 'GET',
+        credentials: 'include',
+        headers: { Accept: 'application/json' },
+      });
+      const payload = await res.json().catch(() => null);
+      cachedCsrfToken = payload?.data?.csrfToken || readCookie(CSRF_COOKIE) || '';
+      return cachedCsrfToken;
+    } finally {
+      csrfInflight = null;
+    }
+  })();
+  return csrfInflight;
+}
+
 async function ensureCsrfToken() {
   const fromCookie = readCookie(CSRF_COOKIE);
   if (fromCookie) {
@@ -26,15 +46,7 @@ async function ensureCsrfToken() {
     return fromCookie;
   }
   if (cachedCsrfToken) return cachedCsrfToken;
-
-  const res = await fetch(new URL(`${BASE_URL}/auth/csrf`, window.location.origin), {
-    method: 'GET',
-    credentials: 'include',
-    headers: { Accept: 'application/json' },
-  });
-  const payload = await res.json().catch(() => null);
-  cachedCsrfToken = payload?.data?.csrfToken || readCookie(CSRF_COOKIE) || '';
-  return cachedCsrfToken;
+  return fetchFreshCsrfToken();
 }
 
 export class ApiRequestError extends Error {
@@ -46,10 +58,10 @@ export class ApiRequestError extends Error {
 }
 
 /**
- * Fetch wrapper using httpOnly session cookies + double-submit CSRF token.
+ * Fetch wrapper using httpOnly cross-site-ready session cookies + double-submit CSRF token.
  * Supports both JSON payloads and multipart FormData uploads.
  */
-async function request(path, { method = 'GET', body, query } = {}) {
+async function request(path, { method = 'GET', body, query, _csrfRetried = false } = {}) {
   const url = new URL(BASE_URL + path, window.location.origin);
   if (query) {
     Object.entries(query).forEach(([key, value]) => {
@@ -88,6 +100,18 @@ async function request(path, { method = 'GET', body, query } = {}) {
   } else {
     const latestCookie = readCookie(CSRF_COOKIE);
     if (latestCookie) cachedCsrfToken = latestCookie;
+  }
+
+  // If the CSRF cookie rotated/expired (e.g. after server restart), fetch once and retry cleanly.
+  if (
+    response.status === 403 &&
+    !SAFE_METHODS.has(method) &&
+    !_csrfRetried &&
+    /csrf/i.test(payload?.message || '')
+  ) {
+    cachedCsrfToken = '';
+    await fetchFreshCsrfToken();
+    return request(path, { method, body, query, _csrfRetried: true });
   }
 
   if (!response.ok || !payload?.success) {

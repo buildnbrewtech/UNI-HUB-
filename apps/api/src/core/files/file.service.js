@@ -39,7 +39,7 @@ export const filesService = {
     let remoteUrl = '';
 
     if (policy.visibility === 'private') {
-      if (env.privateS3.enabled || !env.cloudinary.enabled) {
+      if (env.privateS3.enabled || (!env.cloudinary.enabled && !env.useCloudinaryForPrivate)) {
         const uploaded = await privateStorageAdapter.upload({
           buffer: file.buffer,
           mimeType: detectedMime,

@@ -9,9 +9,9 @@ import {
   PREMIUM_PLAN_PRICE_INR,
   REFUND_STATUS,
   REFUND_TERMS,
-  ROLES,
   UNLOCK_TARGET_TYPES,
   computeGstPricing,
+  hasAdminScope,
   isSellerAccount,
   validateCreatePaymentOrder,
 } from '@uniihub/shared';
@@ -30,7 +30,7 @@ import {
 import { ContactUnlock } from './unlock.model.js';
 
 const targetResolvers = new Map();
-const isAdmin = (user) => Boolean(user?.roles?.includes(ROLES.ADMIN));
+const isAdmin = (user) => hasAdminScope(user, 'finance');
 
 function currentGstRate() {
   const raw = Number(process.env.GST_RATE_PERCENT ?? env.gstRatePercent ?? 0);
