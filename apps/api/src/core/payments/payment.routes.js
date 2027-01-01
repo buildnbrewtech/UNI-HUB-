@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ROLES } from '@uniihub/shared';
 import { requireAuth } from '../../middleware/auth.js';
-import { requireRole } from '../../middleware/roles.js';
+import { requireAdminScope } from '../../middleware/roles.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { paymentsController } from './payment.controller.js';
 
@@ -21,12 +21,12 @@ paymentsRouter.get('/:id/receipt', requireAuth, asyncHandler(paymentsController.
 paymentsRouter.get(
   '/admin/orders',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('finance'),
   asyncHandler(paymentsController.adminList),
 );
 paymentsRouter.post(
   '/admin/orders/:id/refund',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('finance'),
   asyncHandler(paymentsController.adminRefund),
 );

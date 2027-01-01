@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { OTP_PURPOSES, ROLES, validateRegister } from '@uniihub/shared';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ACCOUNT_PERSONAS, OTP_PURPOSES, ROLES, validateRegister } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
-import { homeDashboardFor, needsPreferenceOnboarding } from '../../lib/dashboard.js';
+import { nextOnboardingPath } from '../../lib/dashboard.js';
 import AuthSplitShell from '../../components/AuthSplitShell.jsx';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
@@ -11,23 +11,43 @@ import { IconHome, IconShield, IconUsers } from '../../components/Icons.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
 import StepIndicator from '../../components/StepIndicator.jsx';
 
-const ROLE_TILES = [
+const CUSTOMER_TILES = [
   {
-    value: ROLES.USER,
-    title: 'Buyer / Tenant',
-    subtitle: 'Search, shortlist & unlock homes',
+    persona: ACCOUNT_PERSONAS.BUYER,
+    role: ROLES.USER,
+    title: 'Buyer',
+    subtitle: 'Search & buy verified properties',
     icon: IconHome,
   },
   {
-    value: ROLES.OWNER,
+    persona: ACCOUNT_PERSONAS.TENANT,
+    role: ROLES.USER,
+    title: 'Tenant',
+    subtitle: 'Search & rent verified homes',
+    icon: IconHome,
+  },
+];
+
+const PROVIDER_TILES = [
+  {
+    persona: ACCOUNT_PERSONAS.OWNER,
+    role: ROLES.OWNER,
     title: 'Property Owner',
-    subtitle: 'List my own flat, house or plot',
+    subtitle: 'List & sell your own property',
     icon: IconShield,
   },
   {
-    value: ROLES.BROKER,
-    title: 'Verified Broker',
-    subtitle: 'Manage client inventory & leads',
+    persona: ACCOUNT_PERSONAS.LANDLORD,
+    role: ROLES.OWNER,
+    title: 'Rental Provider / Landlord',
+    subtitle: 'List & manage rental properties',
+    icon: IconShield,
+  },
+  {
+    persona: ACCOUNT_PERSONAS.BROKER,
+    role: ROLES.BROKER,
+    title: 'Broker',
+    subtitle: 'Manage client inventory & CRM',
     icon: IconUsers,
   },
 ];
@@ -37,6 +57,8 @@ const STEPS = ['Select Role & OTP', 'Account Details'];
 export default function RegisterPage() {
   const { user, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const returnTo = location.state?.from?.pathname;
   const [step, setStep] = useState(0);
   const [form, setForm] = useState({
     name: '',
@@ -44,6 +66,7 @@ export default function RegisterPage() {
     phone: '',
     password: '',
     role: ROLES.USER,
+    persona: ACCOUNT_PERSONAS.BUYER,
   });
   const [verified, setVerified] = useState({ phone: '', token: '' });
   const [errors, setErrors] = useState({});
@@ -51,9 +74,7 @@ export default function RegisterPage() {
   const [submitting, setSubmitting] = useState(false);
 
   if (user) {
-    const dest = needsPreferenceOnboarding(user)
-      ? '/dashboard/profile?onboarding=1'
-      : homeDashboardFor(user);
+    const dest = returnTo || nextOnboardingPath(user);
     return <Navigate to={dest} replace />;
   }
 
@@ -76,7 +97,7 @@ export default function RegisterPage() {
     setServerError(null);
     try {
       await register(payload);
-      navigate('/dashboard/profile?onboarding=1', { replace: true });
+      navigate(returnTo || '/dashboard/profile?onboarding=1', { replace: true });
     } catch (err) {
       if (err.details) setErrors(err.details);
       setServerError(err);
@@ -111,22 +132,60 @@ export default function RegisterPage() {
         {step === 0 && (
           <>
             <div className="field">
-              <label>Choose your primary role</label>
+              <label>Property Customers — Looking for a home?</label>
               <div className="select-tile-grid">
-                {ROLE_TILES.map((opt) => {
+                {CUSTOMER_TILES.map((opt) => {
                   const IconComp = opt.icon;
-                  const active = form.role === opt.value;
+                  const active = form.persona === opt.persona;
                   return (
                     <label
-                      key={opt.value}
+                      key={opt.persona}
                       className={`select-tile ${active ? 'active' : ''}`}
                     >
                       <input
                         type="radio"
-                        name="role"
-                        value={opt.value}
+                        name="persona"
+                        value={opt.persona}
                         checked={active}
-                        onChange={onChange}
+                        onChange={() =>
+                          setForm((f) => ({ ...f, role: opt.role, persona: opt.persona }))
+                        }
+                      />
+                      <span className="select-tile-head">
+                        <span className="select-tile-icon">
+                          <IconComp size={17} />
+                        </span>
+                        <span className="select-tile-check" aria-hidden="true">
+                          ✓
+                        </span>
+                      </span>
+                      <strong>{opt.title}</strong>
+                      <small>{opt.subtitle}</small>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="field">
+              <label>Property Providers — Listing a property?</label>
+              <div className="select-tile-grid">
+                {PROVIDER_TILES.map((opt) => {
+                  const IconComp = opt.icon;
+                  const active = form.persona === opt.persona;
+                  return (
+                    <label
+                      key={opt.persona}
+                      className={`select-tile ${active ? 'active' : ''}`}
+                    >
+                      <input
+                        type="radio"
+                        name="persona"
+                        value={opt.persona}
+                        checked={active}
+                        onChange={() =>
+                          setForm((f) => ({ ...f, role: opt.role, persona: opt.persona }))
+                        }
                       />
                       <span className="select-tile-head">
                         <span className="select-tile-icon">
@@ -143,6 +202,7 @@ export default function RegisterPage() {
                 })}
               </div>
               {errors.role && <small className="field-error">{errors.role}</small>}
+              {errors.persona && <small className="field-error">{errors.persona}</small>}
             </div>
 
             <OtpVerifyBox

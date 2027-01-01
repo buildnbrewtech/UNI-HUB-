@@ -191,3 +191,38 @@ export function IconCheckCircle({ size = 20 }) {
     </svg>
   );
 }
+
+export function IconKey({ size = 16 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="8" cy="14" r="4" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M11 11L19.5 3.5M16.5 6.2L19 8.7M14 8.7L16.2 10.9" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export function IconMapPin({ size = 17 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 21C15.5 17.2 18.5 13.8 18.5 10C18.5 6.4 15.6 3.5 12 3.5C8.4 3.5 5.5 6.4 5.5 10C5.5 13.8 8.5 17.2 12 21Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+      <circle cx="12" cy="10" r="2.3" stroke="currentColor" strokeWidth="1.8" />
+    </svg>
+  );
+}
+
+export function IconHeart({ size = 17 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M12 20.3L4.9 13.5C3.1 11.7 3.1 8.8 4.9 7C6.6 5.3 9.4 5.4 11.1 7.1L12 8L12.9 7.1C14.6 5.4 17.4 5.3 19.1 7C20.9 8.8 20.9 11.7 19.1 13.5L12 20.3Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}

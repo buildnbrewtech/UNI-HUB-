@@ -5,8 +5,9 @@ import {
   validateLeadInput,
 } from '@uniihub/shared';
 import { ApiError } from '../../utils/ApiError.js';
-import { notificationService } from '../notifications/notification.service.js';
+import { emailService, notificationService } from '../notifications/index.js';
 import { paymentsService } from '../payments/payment.service.js';
+import { User } from '../users/user.model.js';
 import { Lead } from './lead.model.js';
 
 let customerSyncHook = null;
@@ -182,6 +183,36 @@ export const leadsService = {
       link: '/dashboard',
       metadata: { leadId: lead.id, propertyId: String(property.id || property._id) },
     });
+
+    const sellerUser = await User.findById(sellerId).select('name email');
+    if (sellerUser?.email) {
+      await emailService.sendTemplateEmailSafe({
+        toEmail: sellerUser.email,
+        toName: sellerUser.name,
+        template: 'property_enquiry',
+        variables: {
+          name: sellerUser.name,
+          subject:
+            kind === LEAD_KINDS.SITE_VISIT
+              ? `New Site Visit Request — ${property.title}`
+              : `New Property Enquiry — ${property.title}`,
+          heading:
+            kind === LEAD_KINDS.SITE_VISIT
+              ? 'New site visit request received'
+              : 'New property enquiry received',
+          message: `A user sent a ${kind === LEAD_KINDS.SITE_VISIT ? 'site visit request' : 'free enquiry'} for "${property.title}". Open your CRM dashboard to respond.`,
+          details: [
+            { label: 'Property', value: property.title },
+            { label: 'Type', value: kind === LEAD_KINDS.SITE_VISIT ? 'Site Visit Request' : 'Enquiry' },
+            { label: 'Message Preview', value: String(input.message).trim().slice(0, 140) },
+          ],
+          ctaLabel: 'Open CRM Leads',
+          ctaUrl: '/dashboard',
+        },
+        dedupeKey: `enquiry:prop:${lead.id}`,
+        tags: ['enquiry'],
+      });
+    }
 
     const unlocked = await paymentsService.hasActiveUnlock({
       userId: buyer.id,

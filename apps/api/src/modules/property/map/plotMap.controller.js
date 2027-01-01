@@ -17,6 +17,75 @@ export const plotMapController = {
     res.status(201).json({ success: true, data: { layout } });
   }),
 
+  updatePrivateLayout: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.updatePrivateLayout(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  deletePrivateLayout: asyncHandler(async (req, res) => {
+    const result = await plotMapService.deletePrivateLayout(req.user, req.params.id);
+    res.json({ success: true, data: result });
+  }),
+
+  sellerUpdateGeometry: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.sellerUpdateGeometry(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  sellerAddPlot: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.sellerAddPlot(req.user, req.params.id, req.body);
+    res.status(201).json({ success: true, data: { layout } });
+  }),
+
+  sellerUpdatePlot: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.sellerUpdatePlot(
+      req.user,
+      req.params.id,
+      req.params.plotId,
+      req.body,
+    );
+    res.json({ success: true, data: { layout } });
+  }),
+
+  sellerDeletePlot: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.sellerDeletePlot(
+      req.user,
+      req.params.id,
+      req.params.plotId,
+    );
+    res.json({ success: true, data: { layout } });
+  }),
+
+  manageClientPreview: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.manageClientPreview(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  getByClientPreviewToken: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.getByClientPreviewToken(req.params.token);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  submitDraftLayout: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.submitDraftLayout(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  saveRevision: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.saveRevision(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  adminDecideRevision: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.adminDecideRevision(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  providerReviewMapping: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.providerReviewMapping(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
   getById: asyncHandler(async (req, res) => {
     const layout = await plotMapService.getLayoutById(req.params.id, req.user, req.query);
     res.json({ success: true, data: { layout } });
@@ -69,6 +138,24 @@ export const plotMapController = {
 
   adminDecideLayout: asyncHandler(async (req, res) => {
     const layout = await plotMapService.adminDecideLayout(req.user, req.params.id, req.body);
+    res.json({ success: true, data: { layout } });
+  }),
+
+  adminUpdateMappingGeometry: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.adminUpdateMappingGeometry(
+      req.user,
+      req.params.id,
+      req.body,
+    );
+    res.json({ success: true, data: { layout } });
+  }),
+
+  adminUpdateMappingWorkflow: asyncHandler(async (req, res) => {
+    const layout = await plotMapService.adminUpdateMappingWorkflow(
+      req.user,
+      req.params.id,
+      req.body,
+    );
     res.json({ success: true, data: { layout } });
   }),
 

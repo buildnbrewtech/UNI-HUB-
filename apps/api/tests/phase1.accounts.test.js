@@ -431,4 +431,57 @@ describe('Phase 1 — Accounts (Roles, Mobile OTP, Cookie+CSRF Auth, Preferences
     assert.equal(verifiedPhoneChange.status, 200);
     assert.equal(verifiedPhoneChange.json.data.user.phone, '9876599999');
   });
+
+  it('supports Buyer, Tenant, Owner, and Rental Provider (Landlord) personas during registration', async () => {
+    const tenantClient = new CookieClient(baseUrl);
+    const tenantToken = await verifyPhoneWithOtp(tenantClient, '9876500041', 'register');
+
+    // Mismatched persona/role rejected
+    const badPersona = await tenantClient.request('POST', '/auth/register', {
+      body: {
+        name: 'Bad Persona',
+        email: 'badpersona@uniihub.test',
+        phone: '9876500041',
+        password: 'password123',
+        role: 'user',
+        persona: 'landlord',
+        phoneVerificationToken: tenantToken,
+      },
+    });
+    assert.equal(badPersona.status, 400);
+
+    // Valid Tenant registration
+    const tenantReg = await tenantClient.request('POST', '/auth/register', {
+      body: {
+        name: 'Tina Tenant',
+        email: 'tenant@uniihub.test',
+        phone: '9876500041',
+        password: 'password123',
+        role: 'user',
+        persona: 'tenant',
+        phoneVerificationToken: tenantToken,
+      },
+    });
+    assert.equal(tenantReg.status, 201);
+    assert.equal(tenantReg.json.data.user.preferences.user.intent, 'rent');
+    assert.equal(tenantReg.json.data.user.preferences.completedAt, null);
+
+    // Valid Rental Provider / Landlord registration
+    const landlordClient = new CookieClient(baseUrl);
+    const landlordToken = await verifyPhoneWithOtp(landlordClient, '9876500042', 'register');
+    const landlordReg = await landlordClient.request('POST', '/auth/register', {
+      body: {
+        name: 'Lalit Landlord',
+        email: 'landlord@uniihub.test',
+        phone: '9876500042',
+        password: 'password123',
+        role: 'owner',
+        persona: 'landlord',
+        phoneVerificationToken: landlordToken,
+      },
+    });
+    assert.equal(landlordReg.status, 201);
+    assert.deepEqual(landlordReg.json.data.user.roles, ['owner']);
+    assert.equal(landlordReg.json.data.user.preferences.owner.providerMode, 'rent');
+  });
 });

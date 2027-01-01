@@ -10,6 +10,20 @@ export default defineConfig({
       '/api': {
         target: process.env.VITE_PROXY_TARGET || 'http://localhost:5000',
         changeOrigin: true,
+        configure(proxy) {
+          proxy.on('error', (_err, _req, res) => {
+            if (res && !res.headersSent) {
+              res.writeHead(503, { 'Content-Type': 'application/json' });
+              res.end(
+                JSON.stringify({
+                  success: false,
+                  message:
+                    'Backend API is not reachable on port 5000. Run "npm run dev" from the project root.',
+                }),
+              );
+            }
+          });
+        },
       },
     },
   },

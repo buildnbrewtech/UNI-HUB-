@@ -6,6 +6,7 @@ import {
   ALL_VERIFICATION_STATUSES,
   CONTACT_WINDOWS,
   FURNISHING_PREFERENCES,
+  OWNER_PROVIDER_MODES,
   OWNER_TIMELINES,
   PLAN_TIERS,
   PROPERTY_TYPES,
@@ -30,6 +31,7 @@ const userPreferencesSchema = new mongoose.Schema(
 
 const ownerPreferencesSchema = new mongoose.Schema(
   {
+    providerMode: { type: String, enum: OWNER_PROVIDER_MODES, default: 'both' },
     propertyTypes: { type: [{ type: String, enum: PROPERTY_TYPES }], default: [] },
     cities: { type: [String], default: [] },
     timeline: { type: String, enum: OWNER_TIMELINES, default: 'immediate' },

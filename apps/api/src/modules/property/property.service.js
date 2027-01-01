@@ -12,17 +12,20 @@ import {
   UNLOCK_TARGET_TYPES,
   VERIFICATION_STATUS,
   isPremiumPlanActive,
+  hasAdminScope,
   validateAdminDecision,
   validateProperty,
   validateReportInput,
   validateSellerStatusChange,
 } from '@uniihub/shared';
 import { env } from '../../config/env.js';
+import { adminService } from '../../core/admin/index.js';
 import { auditService } from '../../core/audit/index.js';
 import { filesService } from '../../core/files/index.js';
 import { leadsService } from '../../core/leads/index.js';
 import {
   doesPropertyMatchUserPrefs,
+  emailService,
   notificationService,
 } from '../../core/notifications/index.js';
 import { paymentsService } from '../../core/payments/index.js';
@@ -37,7 +40,7 @@ const OWNER_POPULATE =
   'name email phone roles mobileVerified identityVerification plan layoutUsedAt isBlocked isActive';
 const MEDIA_POPULATE = 'category visibility originalName mimeType sizeBytes moderationStatus';
 
-const isAdmin = (user) => Boolean(user?.roles?.includes(ROLES.ADMIN));
+const isAdmin = (user) => hasAdminScope(user, 'operations');
 const ownerIdOf = (property) => String(property.owner?._id ?? property.owner ?? '');
 const isOwner = (user, property) => Boolean(user) && ownerIdOf(property) === user.id;
 
@@ -71,8 +74,21 @@ function computeDuplicateFingerprint(doc) {
   return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 24);
 }
 
-function isSponsoredProperty(property) {
-  return Boolean(property?.owner && isPremiumPlanActive(property.owner.plan));
+function resolvePropertyPromotion(property, promoFlags = null, premiumSponsoredEnabled = true) {
+  const propId = String(property?._id ?? property?.id ?? '');
+  const ownerId = String(property?.owner?._id ?? property?.owner ?? '');
+  const hasSponsoredCampaign = Boolean(promoFlags?.sponsoredPropertyIds?.has(propId));
+  const hasPlanSponsored =
+    Boolean(premiumSponsoredEnabled) &&
+    Boolean(property?.owner && isPremiumPlanActive(property.owner.plan));
+  const isSponsored = Boolean(hasSponsoredCampaign || hasPlanSponsored);
+  const isFeatured = Boolean(
+    promoFlags?.featuredPropertyIds?.has(propId) ||
+      (ownerId && promoFlags?.featuredBrokerIds?.has(ownerId)),
+  );
+  // Display priority: 2 = Sponsored, 1 = Featured, 0 = Regular
+  const promotionRank = isSponsored ? 2 : isFeatured ? 1 : 0;
+  return { isSponsored, isFeatured, promotionRank };
 }
 
 async function countSellerActiveListings(sellerId) {
@@ -106,9 +122,18 @@ function isPubliclyVisible(property) {
  * Public responses NEVER contain owner name, phone, email, exactAddress, coordinates,
  * unapproved photos/brochures, or private ownership document IDs.
  */
-export function serializeProperty(property, viewer = null, { hasPaidUnlock = false } = {}) {
+export function serializeProperty(
+  property,
+  viewer = null,
+  { hasPaidUnlock = false, promoFlags = null, premiumSponsoredEnabled = true } = {},
+) {
   const privileged = isOwner(viewer, property) || isAdmin(viewer);
   const ownerDoc = property.owner && property.owner._id ? property.owner : null;
+  const { isSponsored, isFeatured } = resolvePropertyPromotion(
+    property,
+    promoFlags,
+    premiumSponsoredEnabled,
+  );
   const consentAndSellerActive = Boolean(
     property.sellerConsent?.accepted &&
       !property.isHiddenByConsent &&
@@ -152,9 +177,12 @@ export function serializeProperty(property, viewer = null, { hasPaidUnlock = fal
     bedrooms: property.bedrooms,
     bathrooms: property.bathrooms,
     facing: property.facing,
+    amenities: Array.isArray(property.amenities) ? property.amenities : [],
+    highlights: Array.isArray(property.highlights) ? property.highlights : [],
     listedByRole: property.listedByRole,
     status: property.status,
-    isSponsored: isSponsoredProperty(property),
+    isSponsored,
+    isFeatured,
     verificationBadges: {
       mobile: Boolean(ownerDoc?.mobileVerified),
       identity: ownerDoc?.identityVerification?.status === VERIFICATION_STATUS.VERIFIED,
@@ -323,6 +351,18 @@ function normalizeInputFields(input) {
   if (input.bedrooms !== undefined) data.bedrooms = toNullableNum(input.bedrooms);
   if (input.bathrooms !== undefined) data.bathrooms = toNullableNum(input.bathrooms);
   if (input.facing !== undefined) data.facing = input.facing || '';
+  if (Array.isArray(input.amenities)) {
+    data.amenities = input.amenities
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+      .slice(0, 30);
+  }
+  if (Array.isArray(input.highlights)) {
+    data.highlights = input.highlights
+      .map((x) => String(x || '').trim())
+      .filter(Boolean)
+      .slice(0, 30);
+  }
   return data;
 }
 
@@ -485,6 +525,29 @@ export const propertyService = {
         );
 
     const populated = await populatePropertyQuery(Property.findById(created._id));
+    if (populated.status === PROPERTY_STATUS.PENDING && populated.owner?.email) {
+      await emailService.sendTemplateEmailSafe({
+        toEmail: populated.owner.email,
+        toName: populated.owner.name,
+        template: 'property_status',
+        variables: {
+          name: populated.owner.name,
+          subject: `Property Submitted for Approval — ${populated.title}`,
+          heading: 'Your property listing was submitted for review',
+          message:
+            'Thank you for submitting your property on UniiHub. Our moderation team will review your listing and documents shortly.',
+          details: [
+            { label: 'Listing Title', value: populated.title },
+            { label: 'Location', value: `${populated.locality}, ${populated.city}` },
+            { label: 'Status', value: 'Pending Approval' },
+          ],
+          ctaLabel: 'View My Listings',
+          ctaUrl: '/dashboard',
+        },
+        dedupeKey: `prop:submitted:${populated.id}`,
+        tags: ['property'],
+      });
+    }
     return serializeProperty(populated, user);
   },
 
@@ -655,6 +718,29 @@ export const propertyService = {
     }
 
     await property.save();
+
+    if (property.owner?.email) {
+      await emailService.sendTemplateEmailSafe({
+        toEmail: property.owner.email,
+        toName: property.owner.name,
+        template: 'property_status',
+        variables: {
+          name: property.owner.name,
+          subject: `Listing Status Updated (${property.status}) — ${property.title}`,
+          heading: `Listing marked as ${property.status.replace(/_/g, ' ')}`,
+          message: `The status of your property "${property.title}" has been updated to ${property.status.replace(/_/g, ' ')}.`,
+          details: [
+            { label: 'Listing Title', value: property.title },
+            { label: 'New Status', value: property.status.replace(/_/g, ' ') },
+          ],
+          ctaLabel: 'Manage Listing',
+          ctaUrl: `/properties/${property.id}`,
+        },
+        dedupeKey: `prop:seller-status:${property.id}:${property.status}`,
+        tags: ['property'],
+      });
+    }
+
     return serializeProperty(property, user);
   },
 
@@ -741,7 +827,14 @@ export const propertyService = {
 
     if (query.city) filter.city = new RegExp(`^${escapeRegex(query.city)}$`, 'i');
     if (query.locality) filter.locality = new RegExp(escapeRegex(query.locality), 'i');
-    if (query.type) filter.type = String(query.type);
+    if (query.type) {
+      filter.type = String(query.type);
+    } else if (query.category) {
+      const cat = String(query.category).toLowerCase();
+      if (cat === 'residential') filter.type = { $in: ['apartment', 'house', 'villa'] };
+      else if (cat === 'commercial') filter.type = 'commercial';
+      else if (cat === 'plots' || cat === 'plot' || cat === 'land') filter.type = 'plot';
+    }
     if (query.listingType) filter.listingType = String(query.listingType);
     if (query.furnishing) filter.furnishing = String(query.furnishing);
     if (query.bedrooms !== undefined && query.bedrooms !== '') {
@@ -752,6 +845,12 @@ export const propertyService = {
     }
     if (query.maxPrice !== undefined && query.maxPrice !== '') {
       filter.price = { ...filter.price, $lte: Number(query.maxPrice) || 0 };
+    }
+    if (query.minArea !== undefined && query.minArea !== '') {
+      filter.area = { ...filter.area, $gte: Number(query.minArea) || 0 };
+    }
+    if (query.maxArea !== undefined && query.maxArea !== '') {
+      filter.area = { ...filter.area, $lte: Number(query.maxArea) || 0 };
     }
     if (query.availableBefore) {
       const dt = new Date(query.availableBefore);
@@ -767,18 +866,32 @@ export const propertyService = {
     let sortObj = { createdAt: -1 };
     if (query.sort === 'price_asc') sortObj = { price: 1, createdAt: -1 };
     else if (query.sort === 'price_desc') sortObj = { price: -1, createdAt: -1 };
+    else if (query.sort === 'area_desc') sortObj = { area: -1, createdAt: -1 };
+    else if (query.sort === 'area_asc') sortObj = { area: 1, createdAt: -1 };
 
     const pageNum = Math.max(1, Number(query.page) || 1);
     const pageSize = Math.min(50, Math.max(1, Number(query.limit) || 12));
 
-    const docs = await populatePropertyQuery(Property.find(filter).sort(sortObj));
+    const [docs, promoFlags, plansMap] = await Promise.all([
+      populatePropertyQuery(Property.find(filter).sort(sortObj)),
+      adminService.getActivePromotionFlags(),
+      plansService.getRuntimePlansMap(),
+    ]);
+    const premiumSponsoredEnabled = plansMap?.premium?.sponsoredPriority !== false;
+
     const visibleDocs = docs
       .filter(isPubliclyVisible)
-      .sort((a, b) => Number(isSponsoredProperty(b)) - Number(isSponsoredProperty(a)));
+      .sort(
+        (a, b) =>
+          resolvePropertyPromotion(b, promoFlags, premiumSponsoredEnabled).promotionRank -
+          resolvePropertyPromotion(a, promoFlags, premiumSponsoredEnabled).promotionRank,
+      );
     const total = visibleDocs.length;
     const paged = visibleDocs
       .slice((pageNum - 1) * pageSize, pageNum * pageSize)
-      .map((p) => serializeProperty(p, null));
+      .map((p) =>
+        serializeProperty(p, null, { promoFlags, premiumSponsoredEnabled }),
+      );
 
     return {
       items: paged,
@@ -791,20 +904,29 @@ export const propertyService = {
   async listMatches(user) {
     await this.expireStaleListings();
     const prefs = user.preferences?.user || {};
-    const docs = await populatePropertyQuery(
-      Property.find({
-        status: PROPERTY_STATUS.LIVE,
-        isHiddenByConsent: false,
-        'sellerConsent.accepted': true,
-        owner: { $ne: user.id },
-      }).sort({ createdAt: -1 }),
-    );
+    const [docs, promoFlags, plansMap] = await Promise.all([
+      populatePropertyQuery(
+        Property.find({
+          status: PROPERTY_STATUS.LIVE,
+          isHiddenByConsent: false,
+          'sellerConsent.accepted': true,
+          owner: { $ne: user.id },
+        }).sort({ createdAt: -1 }),
+      ),
+      adminService.getActivePromotionFlags(),
+      plansService.getRuntimePlansMap(),
+    ]);
+    const premiumSponsoredEnabled = plansMap?.premium?.sponsoredPriority !== false;
 
     return docs
       .filter((p) => isPubliclyVisible(p) && doesPropertyMatchUserPrefs(p, prefs))
-      .sort((a, b) => Number(isSponsoredProperty(b)) - Number(isSponsoredProperty(a)))
+      .sort(
+        (a, b) =>
+          resolvePropertyPromotion(b, promoFlags, premiumSponsoredEnabled).promotionRank -
+          resolvePropertyPromotion(a, promoFlags, premiumSponsoredEnabled).promotionRank,
+      )
       .slice(0, 30)
-      .map((p) => serializeProperty(p, null));
+      .map((p) => serializeProperty(p, null, { promoFlags, premiumSponsoredEnabled }));
   },
 
   async compare(idsParam = '') {
@@ -818,9 +940,14 @@ export const propertyService = {
       throw ApiError.badRequest(`Select between 2 and ${MAX_COMPARE_PROPERTIES} properties to compare`);
     }
 
-    const docs = await populatePropertyQuery(Property.find({ _id: { $in: ids } }));
+    const [docs, promoFlags, plansMap] = await Promise.all([
+      populatePropertyQuery(Property.find({ _id: { $in: ids } })),
+      adminService.getActivePromotionFlags(),
+      plansService.getRuntimePlansMap(),
+    ]);
+    const premiumSponsoredEnabled = plansMap?.premium?.sponsoredPriority !== false;
     const visible = docs.filter(isPubliclyVisible);
-    return visible.map((p) => serializeProperty(p, null));
+    return visible.map((p) => serializeProperty(p, null, { promoFlags, premiumSponsoredEnabled }));
   },
 
   async getById(id, viewer) {
@@ -852,7 +979,17 @@ export const propertyService = {
       await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
     }
 
-    return serializeProperty(property, privileged ? viewer : null, { hasPaidUnlock });
+    const [promoFlags, plansMap] = await Promise.all([
+      adminService.getActivePromotionFlags(),
+      plansService.getRuntimePlansMap(),
+    ]);
+    const premiumSponsoredEnabled = plansMap?.premium?.sponsoredPriority !== false;
+
+    return serializeProperty(property, privileged ? viewer : null, {
+      hasPaidUnlock,
+      promoFlags,
+      premiumSponsoredEnabled,
+    });
   },
 
   async getByShareSlug(slug, viewer) {
@@ -882,7 +1019,16 @@ export const propertyService = {
     if (!privileged) {
       await Property.updateOne({ _id: property._id }, { $inc: { viewsCount: 1 } });
     }
-    return serializeProperty(property, privileged ? viewer : null, { hasPaidUnlock });
+    const [promoFlags, plansMap] = await Promise.all([
+      adminService.getActivePromotionFlags(),
+      plansService.getRuntimePlansMap(),
+    ]);
+    const premiumSponsoredEnabled = plansMap?.premium?.sponsoredPriority !== false;
+    return serializeProperty(property, privileged ? viewer : null, {
+      hasPaidUnlock,
+      promoFlags,
+      premiumSponsoredEnabled,
+    });
   },
 
   async getSellerPlanUsage(user) {
@@ -903,13 +1049,13 @@ export const propertyService = {
     );
 
     return {
-      ...plansService.buildPlanSnapshot(user, activeCount),
+      ...(await plansService.buildPlanSnapshot(user, activeCount)),
       statusCounts,
     };
   },
 
   async getSellerAnalytics(user) {
-    plansService.assertSellerFeature(user, 'analyticsAccess', 'Seller analytics');
+    await plansService.assertSellerFeature(user, 'analyticsAccess', 'Seller analytics');
     await this.expireStaleListings();
 
     const listings = await Property.find({ owner: user.id }).sort({ createdAt: -1 });
@@ -1128,6 +1274,28 @@ export const propertyService = {
         link: `/properties/${property.id}`,
       });
 
+      if (property.owner?.email) {
+        await emailService.sendTemplateEmailSafe({
+          toEmail: property.owner.email,
+          toName: property.owner.name,
+          template: 'property_status',
+          variables: {
+            name: property.owner.name,
+            subject: `Listing Approved & Published — ${property.title}`,
+            heading: 'Your property listing is now live on UniiHub',
+            message: `Your listing "${property.title}" has been approved and published. Remember to reconfirm it every ${env.reconfirmIntervalDays} days to keep it active.`,
+            details: [
+              { label: 'Listing Title', value: property.title },
+              { label: 'Status', value: 'Live / Published' },
+            ],
+            ctaLabel: 'View Live Listing',
+            ctaUrl: `/properties/${property.id}`,
+          },
+          dedupeKey: `prop:approved:${property.id}`,
+          tags: ['property'],
+        });
+      }
+
       await notificationService.notifyMatchingUsersForLiveProperty(property);
     } else {
       property.status = PROPERTY_STATUS.REJECTED;
@@ -1143,6 +1311,29 @@ export const propertyService = {
         body: property.rejectionReason,
         link: '/dashboard',
       });
+
+      if (property.owner?.email) {
+        await emailService.sendTemplateEmailSafe({
+          toEmail: property.owner.email,
+          toName: property.owner.name,
+          template: 'property_status',
+          variables: {
+            name: property.owner.name,
+            subject: `Listing Needs Changes — ${property.title}`,
+            heading: 'Your property listing requires updates',
+            message: `Your listing "${property.title}" could not be approved yet. Please review the admin feedback and resubmit.`,
+            details: [
+              { label: 'Listing Title', value: property.title },
+              { label: 'Status', value: 'Rejected' },
+              { label: 'Reason', value: property.rejectionReason },
+            ],
+            ctaLabel: 'Edit Listing',
+            ctaUrl: `/properties/${property.id}`,
+          },
+          dedupeKey: `prop:rejected:${property.id}:${property.rejectionReason}`,
+          tags: ['property'],
+        });
+      }
     }
 
     await auditService.record({

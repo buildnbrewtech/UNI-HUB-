@@ -22,6 +22,12 @@ process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 process.env.PRIVATE_STORAGE_DIR = path.join(tmpRoot, 'private');
 process.env.CLOUDINARY_STAGING_DIR = path.join(tmpRoot, 'cloudinary-staging');
 process.env.PRIVATE_LINK_TTL_SECONDS = '60';
+process.env.CLOUDINARY_CLOUD_NAME = '';
+process.env.CLOUDINARY_API_KEY = '';
+process.env.CLOUDINARY_API_SECRET = '';
+process.env.PRIVATE_S3_ENDPOINT = '';
+process.env.BREVO_API_KEY = '';
+process.env.BREVO_SENDER_EMAIL = '';
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js');
 const { buildStorageConfig } = await import('../src/config/env.js');

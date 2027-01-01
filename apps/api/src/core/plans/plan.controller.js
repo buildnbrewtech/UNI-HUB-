@@ -1,15 +1,16 @@
 import { plansService } from './plan.service.js';
 
 export const plansController = {
-  config(req, res) {
-    res.json({ success: true, data: plansService.getSharedConfig() });
+  async config(req, res) {
+    const data = await plansService.getSharedConfig();
+    res.json({ success: true, data });
   },
 
-  crmAccessCheck(req, res) {
-    plansService.assertSellerFeature(req.user, 'crmAccess', 'CRM workspace');
+  async crmAccessCheck(req, res) {
+    await plansService.assertSellerFeature(req.user, 'crmAccess', 'CRM workspace');
     res.json({
       success: true,
-      data: { crmAccess: true, status: 'coming_soon' },
+      data: { crmAccess: true, status: 'active' },
     });
   },
 

@@ -11,6 +11,7 @@ crmRouter.use(requireAuth, requireRole(...SELLER_ROLES));
 
 crmRouter.get('/overview', asyncHandler(crmController.overview));
 crmRouter.get('/leads', asyncHandler(crmController.listLeads));
+crmRouter.post('/leads', asyncHandler(crmController.createLead));
 crmRouter.patch('/leads/:id', asyncHandler(crmController.updateLead));
 crmRouter.put('/custom-stages', asyncHandler(crmController.setCustomStages));
 
@@ -21,6 +22,11 @@ crmRouter.post('/customers/:id/notes', asyncHandler(crmController.addCustomerNot
 crmRouter.get('/reminders', asyncHandler(crmController.listReminders));
 crmRouter.post('/reminders', asyncHandler(crmController.createReminder));
 crmRouter.patch('/reminders/:id', asyncHandler(crmController.updateReminderStatus));
+
+crmRouter.get('/payment-reminders', asyncHandler(crmController.listPaymentReminders));
+crmRouter.post('/payment-reminders', asyncHandler(crmController.createPaymentReminder));
+crmRouter.patch('/payment-reminders/:id', asyncHandler(crmController.updatePaymentReminder));
+crmRouter.delete('/payment-reminders/:id', asyncHandler(crmController.deletePaymentReminder));
 
 crmRouter.get('/visits', asyncHandler(crmController.listVisits));
 crmRouter.patch('/visits/:leadId', asyncHandler(crmController.updateVisit));

@@ -9,6 +9,10 @@ export const crmController = {
     const data = await crmService.listLeads(req.user, req.query);
     res.json({ success: true, data });
   },
+  async createLead(req, res) {
+    const lead = await crmService.createManualLead(req.user, req.body || {});
+    res.status(201).json({ success: true, data: { lead } });
+  },
   async updateLead(req, res) {
     const lead = await crmService.updateLead(req.user, req.params.id, req.body || {});
     res.json({ success: true, data: { lead } });
@@ -41,9 +45,29 @@ export const crmController = {
     const reminder = await crmService.updateReminderStatus(
       req.user,
       req.params.id,
-      req.body?.status,
+      req.body || {},
     );
     res.json({ success: true, data: { reminder } });
+  },
+  async listPaymentReminders(req, res) {
+    const paymentReminders = await crmService.listPaymentReminders(req.user);
+    res.json({ success: true, data: { paymentReminders } });
+  },
+  async createPaymentReminder(req, res) {
+    const paymentReminder = await crmService.createPaymentReminder(req.user, req.body || {});
+    res.status(201).json({ success: true, data: { paymentReminder } });
+  },
+  async updatePaymentReminder(req, res) {
+    const paymentReminder = await crmService.updatePaymentReminder(
+      req.user,
+      req.params.id,
+      req.body || {},
+    );
+    res.json({ success: true, data: { paymentReminder } });
+  },
+  async deletePaymentReminder(req, res) {
+    const data = await crmService.deletePaymentReminder(req.user, req.params.id);
+    res.json({ success: true, data });
   },
   async listVisits(req, res) {
     const visits = await crmService.listSiteVisits(req.user);

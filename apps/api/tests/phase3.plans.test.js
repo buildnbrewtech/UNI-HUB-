@@ -8,6 +8,13 @@ process.env.JWT_SECRET = 'test-secret-phase3-plans';
 process.env.OTP_DEV_ECHO = 'true';
 process.env.OTP_RESEND_COOLDOWN_SECONDS = '1';
 process.env.CLIENT_ORIGIN = 'http://localhost:5173';
+process.env.BREVO_API_KEY = '';
+process.env.BREVO_SENDER_EMAIL = '';
+process.env.CLOUDINARY_CLOUD_NAME = '';
+process.env.CLOUDINARY_API_KEY = '';
+process.env.CLOUDINARY_API_SECRET = '';
+process.env.RAZORPAY_KEY_ID = '';
+process.env.RAZORPAY_KEY_SECRET = '';
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js');
 const { createApp } = await import('../src/app.js');
@@ -392,5 +399,70 @@ describe('Phase 3 — Plans (Quotas, Simultaneous Lock, Admin Assignment, Sponso
     // Analytics & CRM are gated again after expiry
     const expiredAnalytics = await ownerClient.request('GET', '/properties/seller/analytics');
     assert.equal(expiredAnalytics.status, 403);
+  });
+
+  it('reflects only active PromotionCampaign status: expired/paused are ignored, Featured and Sponsored stay independent', async () => {
+    const { PromotionCampaign } = await import('../src/core/admin/promotion.model.js');
+    const fetchItem = async (id) => {
+      const res = await buyerClient.request('GET', '/properties?city=Pune');
+      return { items: res.json.data.items, item: res.json.data.items.find((p) => p.id === id) };
+    };
+
+    const base = await buyerClient.request('GET', '/properties?city=Pune');
+    const target = base.json.data.items[base.json.data.items.length - 1];
+    assert.equal(target.isSponsored, false);
+    assert.equal(target.isFeatured, false);
+
+    const now = Date.now();
+    const DAY = 86_400_000;
+    const common = { targetType: 'property', targetId: target.id, priceInr: 499 };
+
+    // Expired and paused sponsored campaigns must NOT show Sponsored
+    await PromotionCampaign.create({
+      ...common,
+      kind: 'sponsored_listing',
+      title: 'Expired sponsored',
+      startsAt: new Date(now - 5 * DAY),
+      endsAt: new Date(now - DAY),
+      isActive: true,
+    });
+    await PromotionCampaign.create({
+      ...common,
+      kind: 'sponsored_listing',
+      title: 'Paused sponsored',
+      startsAt: new Date(now - DAY),
+      endsAt: new Date(now + 5 * DAY),
+      isActive: false,
+    });
+    let { item } = await fetchItem(target.id);
+    assert.equal(item.isSponsored, false);
+
+    // Active Featured campaign: Featured true, Sponsored still false
+    await PromotionCampaign.create({
+      ...common,
+      kind: 'featured_property',
+      title: 'Active featured',
+      startsAt: new Date(now - DAY),
+      endsAt: new Date(now + 5 * DAY),
+      isActive: true,
+    });
+    ({ item } = await fetchItem(target.id));
+    assert.equal(item.isFeatured, true);
+    assert.equal(item.isSponsored, false);
+    assert.equal(item.verificationBadges.identity, false, 'Featured must not imply Verified');
+
+    // Active Sponsored campaign ranks the property first
+    await PromotionCampaign.create({
+      ...common,
+      kind: 'sponsored_listing',
+      title: 'Active sponsored',
+      startsAt: new Date(now - DAY),
+      endsAt: new Date(now + 5 * DAY),
+      isActive: true,
+    });
+    const final = await fetchItem(target.id);
+    assert.equal(final.item.isSponsored, true);
+    assert.equal(final.items[0].id, target.id);
+    assert.equal(final.item.verificationBadges.identity, false, 'Sponsored must not imply Verified');
   });
 });

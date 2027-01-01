@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ROLES } from '@uniihub/shared';
 import { requireAuth } from '../../middleware/auth.js';
-import { requireRole } from '../../middleware/roles.js';
+import { requireAdminScope } from '../../middleware/roles.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { verificationController } from './verification.controller.js';
 
@@ -12,18 +12,18 @@ verificationRouter.post('/identity', requireAuth, asyncHandler(verificationContr
 verificationRouter.get(
   '/admin/identity',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(verificationController.listQueue),
 );
 verificationRouter.patch(
   '/admin/users/:userId/identity',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(verificationController.reviewIdentity),
 );
 verificationRouter.patch(
   '/admin/users/:userId/mobile',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(verificationController.reviewMobile),
 );

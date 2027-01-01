@@ -2,9 +2,9 @@ import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 
 export const smsService = {
-  async sendOtp({ phone, otp, purpose }) {
+  async sendOtp({ phone, otp, purpose, fetchImpl = fetch }) {
     if (env.smsWebhookUrl) {
-      const res = await fetch(env.smsWebhookUrl, {
+      const res = await fetchImpl(env.smsWebhookUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -16,12 +16,12 @@ export const smsService = {
       if (!res.ok) {
         throw new ApiError(502, 'Unable to deliver OTP SMS right now');
       }
-      return;
+      return { delivered: true, mode: 'sms_webhook' };
     }
 
     if (!env.isProduction) {
       console.log(`[sms:dev] OTP for +91${phone} (${purpose}): ${otp}`);
-      return;
+      return { delivered: true, mode: 'sms_dev' };
     }
 
     throw new ApiError(500, 'SMS provider is not configured');

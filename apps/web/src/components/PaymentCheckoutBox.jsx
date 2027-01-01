@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { PAYMENT_PURPOSES, PLANS, UNLOCK_TARGET_TYPES } from '@uniihub/shared';
 import { useAuth } from '../app/AuthContext.jsx';
 import { paymentsApi } from '../lib/coreApi.js';
@@ -26,6 +26,7 @@ export default function PaymentCheckoutBox({
   onCompleted,
 }) {
   const { user } = useAuth();
+  const location = useLocation();
   const [pricingInfo, setPricingInfo] = useState(null);
   const [selectedMethod, setSelectedMethod] = useState('upi');
   const [buyerConsent, setBuyerConsent] = useState(false);
@@ -204,7 +205,11 @@ export default function PaymentCheckoutBox({
           <div className="stack-tight">
             <div className="rzp-brand-bar">
               <span className="rzp-wordmark">◆ Razorpay</span>
-              <span className="badge badge-approved">Test / Verified</span>
+              <span className="badge badge-pending">
+                {pricingInfo.providerMode === 'dev_simulator'
+                  ? 'Test payment (Dev Simulator)'
+                  : 'Razorpay Test Mode'}
+              </span>
             </div>
 
             <div className="rzp-method-list" role="radiogroup" aria-label="Preferred payment method">
@@ -252,7 +257,7 @@ export default function PaymentCheckoutBox({
             {resultMsg && <div className="alert alert-success">{resultMsg}</div>}
 
             {!user ? (
-              <Link to="/login" className="btn btn-lg btn-block">
+              <Link to="/login" state={{ from: location }} className="btn btn-lg btn-block">
                 Sign In to Pay ₹{price.totalInr.toFixed(0)}
               </Link>
             ) : (
@@ -265,12 +270,15 @@ export default function PaymentCheckoutBox({
                   loadingText="Verifying payment…"
                   onClick={handlePay}
                 >
-                  {buttonLabel || `Pay ₹${price.totalInr.toFixed(0)}`}
+                  {buttonLabel ||
+                    (pricingInfo.providerMode === 'dev_simulator'
+                      ? `Pay ₹${price.totalInr.toFixed(0)} (Test payment)`
+                      : `Pay ₹${price.totalInr.toFixed(0)}`)}
                 </Button>
                 {pricingInfo.providerMode === 'dev_simulator' && (
                   <small className="text-muted" style={{ display: 'block', marginTop: '0.35rem' }}>
-                    Local dev simulator active (set <code>RAZORPAY_KEY_ID</code> in{' '}
-                    <code>.env</code> for live Razorpay Test modal).
+                    <strong>Test payment</strong> mode active (dev simulator). No real money is
+                    charged.
                   </small>
                 )}
               </div>

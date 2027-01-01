@@ -6,21 +6,24 @@ import {
   FILE_CATEGORIES,
   FURNISHING_PREFERENCES,
   OTP_PURPOSES,
+  OWNER_PROVIDER_MODES,
   OWNER_TIMELINES,
   PROPERTY_TYPES,
   ROLES,
   USER_INTENTS,
+  VERIFICATION_STATUS,
   validatePreferences,
   validateProfileUpdate,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import { filesApi, verificationApi } from '../../lib/coreApi.js';
-import { homeDashboardFor } from '../../lib/dashboard.js';
+import { homeDashboardFor, markOnboardingSkipped } from '../../lib/dashboard.js';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
 import FormField from '../../components/FormField.jsx';
 import { IconHome, IconMap, IconShield } from '../../components/Icons.jsx';
 import OtpVerifyBox from '../../components/OtpVerifyBox.jsx';
+import StepIndicator from '../../components/StepIndicator.jsx';
 
 const splitCsv = (text) =>
   String(text || '')
@@ -85,11 +88,15 @@ export default function ProfilePage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isOnboarding = searchParams.get('onboarding') === '1';
+  const requestedTab = searchParams.get('tab');
   const showRolePrefs = hasRole(ROLES.USER, ROLES.OWNER, ROLES.BROKER);
+  const isProvider = hasRole(ROLES.OWNER, ROLES.BROKER);
   const [activeTab, setActiveTab] = useState(
-    isOnboarding || !showRolePrefs ? 'account' : 'account',
+    requestedTab === 'kyc' || requestedTab === 'preferences' ? requestedTab : 'account',
   );
-  const [tab, setTab] = useState(isOnboarding ? 'preferences' : activeTab);
+  const [tab, setTab] = useState(
+    isOnboarding ? 'preferences' : activeTab,
+  );
   const [kycBusy, setKycBusy] = useState(false);
   const [kycMsg, setKycMsg] = useState('');
   const [kycErr, setKycErr] = useState(null);
@@ -124,6 +131,7 @@ export default function ProfilePage() {
   });
 
   const [ownerPrefs, setOwnerPrefs] = useState({
+    providerMode: op.providerMode || 'both',
     propertyTypes: op.propertyTypes || [],
     citiesCsv: joinCsv(op.cities),
     timeline: op.timeline || 'immediate',
@@ -198,6 +206,7 @@ export default function ProfilePage() {
     }
     if (hasRole(ROLES.OWNER)) {
       payload.owner = {
+        providerMode: ownerPrefs.providerMode,
         propertyTypes: ownerPrefs.propertyTypes,
         cities: splitCsv(ownerPrefs.citiesCsv),
         timeline: ownerPrefs.timeline,
@@ -227,7 +236,11 @@ export default function ProfilePage() {
       const updated = await updatePreferences(payload);
       setPrefSaved('Preferences saved.');
       if (isOnboarding) {
-        navigate(homeDashboardFor(updated), { replace: true });
+        if (isProvider) {
+          setTab('kyc');
+        } else {
+          navigate(homeDashboardFor(updated), { replace: true });
+        }
       }
     } catch (err) {
       if (err.details) setPrefErrors(err.details);
@@ -237,22 +250,37 @@ export default function ProfilePage() {
     }
   };
 
-  const kycStatus = user.identityVerification?.status || 'none';
+  const kycStatus = user.identityVerification?.status || VERIFICATION_STATUS.NONE;
   const kycBadgeClass =
-    kycStatus === 'approved' || kycStatus === 'verified'
+    kycStatus === VERIFICATION_STATUS.VERIFIED || kycStatus === 'approved'
       ? 'badge-approved'
-      : kycStatus === 'rejected'
+      : kycStatus === VERIFICATION_STATUS.REJECTED
         ? 'badge-rejected'
         : 'badge-pending';
+
+  const onboardingSteps = isProvider
+    ? ['Account & OTP', 'Provider Profile', 'Identity KYC']
+    : ['Account & OTP', 'Search Preferences'];
+  const onboardingStepIdx = tab === 'kyc' ? 2 : 1;
 
   return (
     <div className="stack">
       <div className="page-header">
         <div>
-          <h1>{isOnboarding ? 'Tell us about your property preferences' : 'Account Settings'}</h1>
+          <h1>
+            {isOnboarding
+              ? tab === 'kyc'
+                ? 'Verify your provider identity (KYC)'
+                : isProvider
+                  ? 'Complete your provider profile'
+                  : 'Tell us about your property preferences'
+              : 'Account Settings'}
+          </h1>
           <p className="text-muted" style={{ margin: 0 }}>
             {isOnboarding
-              ? 'This information personalizes your UniiHub matches, alerts, and workspace.'
+              ? tab === 'kyc'
+                ? 'Upload a government photo ID to get verified faster. You can also submit or resubmit it anytime from Settings.'
+                : 'This information personalizes your UniiHub matches, alerts, and workspace.'
               : 'Manage your profile details, role preferences, and private identity KYC.'}
           </p>
         </div>
@@ -261,12 +289,26 @@ export default function ProfilePage() {
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => navigate(homeDashboardFor(user))}
+            onClick={() => {
+              markOnboardingSkipped(user);
+              navigate(homeDashboardFor(user));
+            }}
           >
             Skip for now →
           </Button>
         )}
       </div>
+
+      {isOnboarding && (
+        <StepIndicator
+          steps={onboardingSteps}
+          currentStep={onboardingStepIdx}
+          onStepSelect={(idx) => {
+            if (idx === 1) setTab('preferences');
+            if (idx === 2 && isProvider && user.preferences?.completedAt) setTab('kyc');
+          }}
+        />
+      )}
 
       {/* Underlined Settings Tabs (Reference Panel 11) */}
       {!isOnboarding && (
@@ -450,7 +492,7 @@ export default function ProfilePage() {
       )}
 
       {/* 2. ROLE PREFERENCES & SELECTABLE PROPERTY TILES (Reference Panels 4 & 5) */}
-      {showRolePrefs && (isOnboarding || tab === 'preferences') && (
+      {showRolePrefs && tab === 'preferences' && (
         <form className="card stack" onSubmit={handlePreferencesSave} noValidate>
           <ErrorMessage error={prefServerErr} />
           {prefSaved && <div className="alert alert-success">{prefSaved}</div>}
@@ -546,13 +588,31 @@ export default function ProfilePage() {
 
           {hasRole(ROLES.OWNER) && (
             <section className="stack-tight">
-              <h3>Property Owner Setup</h3>
+              <h3>Property Owner / Rental Provider Setup</h3>
               <TypeTiles
                 selected={ownerPrefs.propertyTypes}
                 onToggle={(types) => setOwnerPrefs({ ...ownerPrefs, propertyTypes: types })}
                 error={prefErrors['owner.propertyTypes']}
               />
               <div className="form-grid">
+                <FormField
+                  as="select"
+                  label="Primary Listing Focus"
+                  name="providerMode"
+                  value={ownerPrefs.providerMode}
+                  onChange={(e) => setOwnerPrefs({ ...ownerPrefs, providerMode: e.target.value })}
+                  error={prefErrors['owner.providerMode']}
+                >
+                  {OWNER_PROVIDER_MODES.map((v) => (
+                    <option key={v} value={v}>
+                      {v === 'rent'
+                        ? 'Rental Provider / Landlord (Rentals)'
+                        : v === 'sale'
+                          ? 'Property Owner (Sale)'
+                          : 'Both Sale & Rentals'}
+                    </option>
+                  ))}
+                </FormField>
                 <FormField
                   label="Cities Where You Own Property"
                   name="ownerCities"
@@ -663,14 +723,18 @@ export default function ProfilePage() {
 
           <div className="form-actions" style={{ justifyContent: 'flex-end' }}>
             <Button type="submit" loading={savingPrefs} loadingText="Saving preferences…">
-              {isOnboarding ? 'Continue to Workspace →' : 'Save Preferences'}
+              {isOnboarding
+                ? isProvider
+                  ? 'Save & Continue to Identity KYC →'
+                  : 'Save & Go to Dashboard →'
+                : 'Save Preferences'}
             </Button>
           </div>
         </form>
       )}
 
       {/* 3. PRIVATE IDENTITY KYC */}
-      {!isOnboarding && tab === 'kyc' && (
+      {(tab === 'kyc' && (!isOnboarding || isProvider)) && (
         <div className="card stack">
           <div className="row-between">
             <div>
@@ -688,7 +752,28 @@ export default function ProfilePage() {
           <ErrorMessage error={kycErr} />
           {kycMsg && <div className="alert alert-success">{kycMsg}</div>}
 
-          {user.identityVerification?.note && (
+          {kycStatus === VERIFICATION_STATUS.PENDING && (
+            <div className="alert alert-info">
+              <strong>Pending Admin Review:</strong> Your identity document has been submitted and is
+              awaiting verification.
+            </div>
+          )}
+
+          {kycStatus === VERIFICATION_STATUS.REJECTED && (
+            <div className="alert alert-error">
+              <strong>Verification Rejected:</strong>{' '}
+              {user.identityVerification?.note ||
+                'Your previous document could not be verified. Please upload a clear Government Photo ID to resubmit.'}
+            </div>
+          )}
+
+          {(kycStatus === VERIFICATION_STATUS.VERIFIED || kycStatus === 'approved') && (
+            <div className="alert alert-success">
+              <strong>Identity Verified:</strong> Your provider KYC has been approved by UniiHub.
+            </div>
+          )}
+
+          {user.identityVerification?.note && kycStatus !== VERIFICATION_STATUS.REJECTED && (
             <div className="alert alert-info">
               <strong>Admin review note:</strong> {user.identityVerification.note}
             </div>
@@ -696,8 +781,15 @@ export default function ProfilePage() {
 
           <div className="card-subtle stack-tight">
             <label style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
-              Upload Government Photo ID (PDF, JPG, PNG, WEBP · Max 10 MB)
+              {kycStatus === VERIFICATION_STATUS.REJECTED
+                ? 'Resubmit Government Photo ID (Aadhaar, PAN, Passport, or Driving Licence · PDF/JPG/PNG/WEBP · Max 10 MB)'
+                : 'Upload Government Photo ID (Aadhaar, PAN, Passport, or Driving Licence · PDF/JPG/PNG/WEBP · Max 10 MB)'}
             </label>
+            <small className="text-muted">
+              {hasRole(ROLES.BROKER)
+                ? 'Brokers: Upload your Government Photo ID here. Property authorisation & RERA documents can be attached with each listing or layout request.'
+                : 'Owners & Rental Providers: Upload your Government Photo ID here. Property ownership / rental authority documents are uploaded privately per listing.'}
+            </small>
             <div className="row-actions">
               <input
                 type="file"
@@ -714,7 +806,7 @@ export default function ProfilePage() {
                     const uploaded = await filesApi.upload(file, FILE_CATEGORIES.IDENTITY_DOC);
                     await verificationApi.submitIdentity(uploaded.id);
                     await refreshUser();
-                    setKycMsg('Identity document uploaded for admin verification.');
+                    setKycMsg('Your identity document has been submitted. Our team will review it.');
                   } catch (err) {
                     setKycErr(err);
                   } finally {
@@ -743,6 +835,22 @@ export default function ProfilePage() {
               )}
             </div>
           </div>
+
+          {isOnboarding && (
+            <div className="form-actions" style={{ justifyContent: 'space-between' }}>
+              <Button type="button" variant="outline" onClick={() => setTab('preferences')}>
+                ← Back to Profile
+              </Button>
+              <Button
+                type="button"
+                onClick={() => navigate(homeDashboardFor(user), { replace: true })}
+              >
+                {kycStatus === VERIFICATION_STATUS.NONE
+                  ? 'Complete KYC Later & Go to Dashboard →'
+                  : 'Go to Provider Dashboard →'}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

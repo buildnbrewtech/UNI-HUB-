@@ -49,7 +49,7 @@ export const usersService = {
     return User.exists({ phone: normalized });
   },
 
-  create({ name, email, phone, mobileVerified = false, passwordHash, roles }) {
+  create({ name, email, phone, mobileVerified = false, passwordHash, roles, preferences }) {
     return User.create({
       name: String(name).trim(),
       email: String(email).toLowerCase().trim(),
@@ -57,6 +57,7 @@ export const usersService = {
       mobileVerified,
       passwordHash,
       roles,
+      ...(preferences && { preferences }),
     });
   },
 
@@ -130,6 +131,7 @@ export const usersService = {
     if (input.owner && user.roles.includes(ROLES.OWNER)) {
       const o = input.owner;
       const target = user.preferences.owner;
+      if (o.providerMode !== undefined) target.providerMode = o.providerMode;
       if (o.propertyTypes !== undefined) target.propertyTypes = [...new Set(o.propertyTypes)];
       if (o.cities !== undefined) target.cities = cleanStringList(o.cities);
       if (o.timeline !== undefined) target.timeline = o.timeline;

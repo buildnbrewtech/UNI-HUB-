@@ -52,6 +52,8 @@ const propertySchema = new mongoose.Schema(
     bedrooms: { type: Number, min: 0, default: null },
     bathrooms: { type: Number, min: 0, default: null },
     facing: { type: String, enum: [...FACING_DIRECTIONS, ''], default: '' },
+    amenities: { type: [String], default: [] },
+    highlights: { type: [String], default: [] },
 
     // Cloudinary-backed moderated assets (public only when moderationStatus === 'approved')
     photos: [{ type: mongoose.Schema.Types.ObjectId, ref: 'FileAsset' }],

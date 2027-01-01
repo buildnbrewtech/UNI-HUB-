@@ -63,4 +63,9 @@ export const filesController = {
     });
     res.json({ success: true, data: { id: req.params.id, moderationStatus: status } });
   },
+
+  async deleteFile(req, res) {
+    const result = await filesService.deleteFile(req.params.id, req.user);
+    res.json({ success: true, data: result });
+  },
 };

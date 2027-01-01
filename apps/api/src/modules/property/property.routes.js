@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { ROLES, SELLER_ROLES } from '@uniihub/shared';
 import { optionalAuth, requireAuth } from '../../middleware/auth.js';
-import { requireRole } from '../../middleware/roles.js';
+import { requireAdminScope, requireRole } from '../../middleware/roles.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { propertyController as c } from './property.controller.js';
 
@@ -57,49 +57,49 @@ propertyRouter.post(
 propertyRouter.get(
   '/admin/pending',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminListQueue),
 );
 propertyRouter.post(
   '/admin/expire-sweep',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminExpireSweep),
 );
 propertyRouter.get(
   '/admin/duplicates',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminListDuplicates),
 );
 propertyRouter.patch(
   '/admin/duplicates/:id',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminResolveDuplicate),
 );
 propertyRouter.get(
   '/admin/reports',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('support'),
   asyncHandler(c.adminListReports),
 );
 propertyRouter.patch(
   '/admin/reports/:reportId',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('support'),
   asyncHandler(c.adminResolveReport),
 );
 propertyRouter.patch(
   '/:id/status',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminDecide),
 );
 propertyRouter.patch(
   '/:id/verification',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(c.adminVerifyCheck),
 );
 

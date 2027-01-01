@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { validateLogin } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
-import { homeDashboardFor } from '../../lib/dashboard.js';
+import { nextOnboardingPath } from '../../lib/dashboard.js';
 import AuthSplitShell from '../../components/AuthSplitShell.jsx';
 import Button from '../../components/Button.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
@@ -17,7 +17,9 @@ export default function LoginPage() {
   const [serverError, setServerError] = useState(null);
   const [submitting, setSubmitting] = useState(false);
 
-  if (user) return <Navigate to={homeDashboardFor(user)} replace />;
+  if (user) {
+    return <Navigate to={location.state?.from?.pathname || nextOnboardingPath(user)} replace />;
+  }
 
   const onChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
 
@@ -32,7 +34,7 @@ export default function LoginPage() {
     try {
       const loggedIn = await login(form);
       const from = location.state?.from?.pathname;
-      navigate(from || homeDashboardFor(loggedIn), { replace: true });
+      navigate(from || nextOnboardingPath(loggedIn), { replace: true });
     } catch (err) {
       setServerError(err);
     } finally {
@@ -84,7 +86,10 @@ export default function LoginPage() {
       </form>
 
       <p className="auth-switch">
-        New to UniiHub? <Link to="/register">Create Account</Link>
+        New to UniiHub?{' '}
+        <Link to="/register" state={location.state}>
+          Create Account
+        </Link>
       </p>
     </AuthSplitShell>
   );

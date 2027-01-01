@@ -20,6 +20,9 @@ process.env.OTP_RESEND_COOLDOWN_SECONDS = '10';
 process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 process.env.CRM_FREE_MAX_CUSTOMERS = '2';
 process.env.CRM_FREE_MAX_REMINDERS = '2';
+process.env.RAZORPAY_KEY_ID = '';
+process.env.RAZORPAY_KEY_SECRET = '';
+process.env.RAZORPAY_WEBHOOK_SECRET = '';
 
 const { connectDB, disconnectDB } = await import('../src/config/db.js');
 const { createApp } = await import('../src/app.js');
@@ -521,5 +524,77 @@ describe('Phase 6 — CRM (Leads, Customers, Follow-ups, Visit Calendar, Free vs
       0,
       'Withdrawn consent must hide unlocked contacts in CRM',
     );
+  });
+
+  it('supports manual CRM lead creation, reminder rescheduling, and isolated manual payment reminders', async () => {
+    const manualLeadRes = await sellerClient.request('POST', '/crm/leads', {
+      body: {
+        name: 'Walk-in Prospect',
+        phone: '9822211100',
+        email: 'walkin@p6.test',
+        propertyId: propId,
+        requirement: 'Looking for 2 BHK ready possession in Baner',
+        budget: 7200000,
+        leadSource: 'walk_in',
+        stage: 'interested',
+        note: 'Visited office on Saturday',
+      },
+    });
+    assert.equal(manualLeadRes.status, 201);
+    assert.equal(manualLeadRes.json.data.lead.leadSource, 'walk_in');
+    assert.equal(manualLeadRes.json.data.lead.budget, 7200000);
+    assert.equal(manualLeadRes.json.data.lead.buyerContact.phone, '9822211100');
+
+    const ov = await sellerClient.request('GET', '/crm/overview');
+    assert.equal(ov.status, 200);
+    assert.ok(ov.json.data.stageCounts.interested >= 1);
+
+    // Reschedule a follow-up reminder
+    const newRem = await sellerClient.request('POST', '/crm/reminders', {
+      body: {
+        title: 'Callback Walk-in Prospect',
+        dueAt: new Date(Date.now() + 3600_000).toISOString(),
+      },
+    });
+    assert.equal(newRem.status, 201);
+    const nextDue = new Date(Date.now() + 172800_000).toISOString();
+    const resched = await sellerClient.request('PATCH', `/crm/reminders/${newRem.json.data.reminder.id}`, {
+      body: { dueAt: nextDue },
+    });
+    assert.equal(resched.status, 200);
+    assert.equal(new Date(resched.json.data.reminder.dueAt).toISOString(), nextDue);
+
+    // Manual payment reminder CRUD + isolation
+    const prCreate = await sellerClient.request('POST', '/crm/payment-reminders', {
+      body: {
+        customerName: 'Walk-in Prospect',
+        purpose: 'Booking Token Follow-up',
+        expectedAmount: 50000,
+        dueDate: new Date(Date.now() + 86400_000).toISOString(),
+        status: 'pending',
+        note: 'Cheque promised Monday',
+      },
+    });
+    assert.equal(prCreate.status, 201);
+    const prId = prCreate.json.data.paymentReminder.id;
+
+    // Teammate / other seller cannot modify sellerClient's payment reminder
+    const crossUpdate = await teammateClient.request('PATCH', `/crm/payment-reminders/${prId}`, {
+      body: { status: 'paid' },
+    });
+    assert.equal(crossUpdate.status, 404);
+
+    const prUpdate = await sellerClient.request('PATCH', `/crm/payment-reminders/${prId}`, {
+      body: { status: 'reminder_sent' },
+    });
+    assert.equal(prUpdate.status, 200);
+    assert.equal(prUpdate.json.data.paymentReminder.status, 'reminder_sent');
+
+    const prList = await sellerClient.request('GET', '/crm/payment-reminders');
+    assert.equal(prList.status, 200);
+    assert.equal(prList.json.data.paymentReminders.length, 1);
+
+    const prDel = await sellerClient.request('DELETE', `/crm/payment-reminders/${prId}`);
+    assert.equal(prDel.status, 200);
   });
 });

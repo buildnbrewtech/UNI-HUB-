@@ -1,7 +1,9 @@
 import mongoose from 'mongoose';
 import {
+  ALL_PLOT_AREA_UNITS,
   ALL_PLOT_STATUSES,
   FACING_DIRECTIONS,
+  PLOT_AREA_UNITS,
   PLOT_HOLD_REQUEST_STATUS,
   PLOT_STATUS,
 } from '@uniihub/shared';
@@ -11,6 +13,9 @@ const plotSchema = new mongoose.Schema(
     layout: { type: mongoose.Schema.Types.ObjectId, ref: 'PlotLayout', required: true, index: true },
     plotNumber: { type: String, required: true, trim: true, maxlength: 30 },
     sizeSqFt: { type: Number, required: true, min: 1 },
+    areaValue: { type: Number, min: 0.01, default: null },
+    areaUnit: { type: String, enum: ALL_PLOT_AREA_UNITS, default: PLOT_AREA_UNITS.SQ_FT },
+    dimensions: { type: String, trim: true, maxlength: 60, default: '' },
     facing: { type: String, enum: FACING_DIRECTIONS, required: true },
     price: { type: Number, required: true, min: 0 },
     status: {

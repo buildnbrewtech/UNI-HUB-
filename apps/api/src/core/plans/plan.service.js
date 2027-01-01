@@ -9,14 +9,59 @@ import {
   resolveEffectivePlan,
   validateAdminPlanAssignment,
 } from '@uniihub/shared';
+import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { auditService } from '../audit/audit.service.js';
 import { notificationService } from '../notifications/notification.service.js';
+import { PlanConfig } from './planConfig.model.js';
 import { User } from '../users/user.model.js';
 
 const LOCK_TTL_MS = 10_000;
-const LOCK_WAIT_TIMEOUT_MS = 5_000;
+const LOCK_WAIT_TIMEOUT_MS = 15_000;
 const LOCK_RETRY_DELAY_MS = 15;
+const PLAN_CACHE_TTL_MS = 60_000;
+
+let planCache = { map: null, loadedAt: 0 };
+
+function toNullableLimit(val, fallbackVal) {
+  if (val === null) return null;
+  if (val === undefined) return fallbackVal ?? null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : (fallbackVal ?? null);
+}
+
+function mapConfigDocToPlan(doc, fallback = PLANS[PLAN_TIERS.FREE]) {
+  return {
+    id: doc.slug,
+    name: doc.name || fallback.name,
+    priceInr: Number(doc.monthlyPriceInr ?? fallback.priceInr ?? 0),
+    annualPriceInr: Number(doc.annualPriceInr ?? fallback.annualPriceInr ?? 0),
+    trialDays: Number(doc.trialDays ?? 0),
+    billingPeriod: doc.billingPeriod || 'monthly',
+    durationDays: Number(doc.durationDays ?? fallback.durationDays ?? 30),
+    maxActiveListings: Number(doc.limits?.maxActiveListings ?? fallback.maxActiveListings ?? 5),
+    maxLifetimeLayouts: Number(doc.limits?.maxLifetimeLayouts ?? fallback.maxLifetimeLayouts ?? 0),
+    maxPlotsPerLayout: Number(doc.limits?.maxPlotsPerLayout ?? fallback.maxPlotsPerLayout ?? 100),
+    sponsoredPriority: Boolean(doc.features?.sponsoredPriority ?? fallback.sponsoredPriority),
+    analyticsAccess: Boolean(doc.features?.analyticsAccess ?? fallback.analyticsAccess),
+    crmAccess: Boolean(doc.features?.crmAccess ?? fallback.crmAccess),
+    advancedCrm: Boolean(doc.features?.advancedCrm ?? false),
+    advancedAnalytics: Boolean(doc.features?.advancedAnalytics ?? false),
+    plotLayoutAccess: Boolean(doc.features?.plotLayoutAccess ?? false),
+    teamManagement: Boolean(doc.features?.teamManagement ?? false),
+    advancedReporting: Boolean(doc.features?.advancedReporting ?? false),
+    crm: {
+      basicCrm: Boolean(doc.features?.crmAccess ?? fallback.crm?.basicCrm ?? true),
+      maxMonthlyLeads: toNullableLimit(doc.limits?.maxMonthlyLeads, fallback.crm?.maxMonthlyLeads ?? 25),
+      maxCustomers: toNullableLimit(doc.limits?.maxCustomers, fallback.crm?.maxCustomers ?? 20),
+      maxActiveReminders: toNullableLimit(doc.limits?.maxActiveReminders, fallback.crm?.maxActiveReminders ?? 15),
+      customStages: Boolean(doc.features?.advancedCrm ?? fallback.crm?.customStages ?? false),
+      advancedAnalytics: Boolean(doc.features?.advancedAnalytics ?? fallback.crm?.advancedAnalytics ?? false),
+      teamAssignment: Boolean(doc.features?.teamManagement ?? fallback.crm?.teamAssignment ?? false),
+      teamMemberLimit: toNullableLimit(doc.limits?.teamMemberLimit, fallback.crm?.teamMemberLimit ?? 1),
+    },
+  };
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -55,21 +100,72 @@ async function releaseSellerQuotaLock(sellerId, token) {
 }
 
 export const plansService = {
-  getSharedConfig() {
+  invalidatePlanConfigCache() {
+    planCache = { map: null, loadedAt: 0 };
+  },
+
+  async getRuntimePlansMap() {
+    const now = Date.now();
+    if (planCache.map && now - planCache.loadedAt < PLAN_CACHE_TTL_MS) {
+      return planCache.map;
+    }
+
+    const baseMap = {
+      [PLAN_TIERS.FREE]: {
+        ...PLANS[PLAN_TIERS.FREE],
+        crm: {
+          ...PLANS[PLAN_TIERS.FREE].crm,
+          maxMonthlyLeads: env.crmFreeLimits.maxMonthlyLeads,
+          maxCustomers: env.crmFreeLimits.maxCustomers,
+          maxActiveReminders: env.crmFreeLimits.maxActiveReminders,
+        },
+      },
+      [PLAN_TIERS.PREMIUM]: {
+        ...PLANS[PLAN_TIERS.PREMIUM],
+        crm: {
+          ...PLANS[PLAN_TIERS.PREMIUM].crm,
+        },
+      },
+    };
+
+    try {
+      const docs = await PlanConfig.find({ isArchived: false, isActive: true }).lean();
+      for (const doc of docs) {
+        const fallback = baseMap[doc.slug] || PLANS[PLAN_TIERS.FREE];
+        baseMap[doc.slug] = mapConfigDocToPlan(doc, fallback);
+      }
+      planCache = { map: baseMap, loadedAt: now };
+    } catch {
+      // Safe fallback to shared PLANS if DB is momentarily unavailable
+    }
+    return baseMap;
+  },
+
+  async resolveDynamicEffectivePlan(user, nowMs = Date.now()) {
+    const plansMap = await this.getRuntimePlansMap();
+    const baseEffective = resolveEffectivePlan(user, nowMs);
+    const tierKey = baseEffective.id;
+    return plansMap[tierKey] || baseEffective;
+  },
+
+  async getSharedConfig() {
+    const plansMap = await this.getRuntimePlansMap();
     return {
-      plans: PLANS,
+      plans: plansMap,
       eligibleRoles: PLAN_ELIGIBLE_ROLES,
       activeStatuses: PLAN_ACTIVE_PROPERTY_STATUSES,
     };
   },
 
-  buildPlanSnapshot(user, activeListingsCount = 0) {
+  async buildPlanSnapshot(user, activeListingsCount = 0) {
     if (!isSellerAccount(user)) {
       throw ApiError.forbidden('Plans are available only for owner and broker accounts');
     }
 
     const nowMs = Date.now();
-    const effective = resolveEffectivePlan(user, nowMs);
+    const plansMap = await this.getRuntimePlansMap();
+    const effective = await this.resolveDynamicEffectivePlan(user, nowMs);
+    const premiumPlan = plansMap[PLAN_TIERS.PREMIUM] || PLANS[PLAN_TIERS.PREMIUM];
     const wasPremium = user.plan?.tier === PLAN_TIERS.PREMIUM;
     const isExpired = Boolean(wasPremium && !isPremiumPlanActive(user.plan, nowMs));
     const overLimit = activeListingsCount > effective.maxActiveListings;
@@ -99,19 +195,21 @@ export const plansService = {
         crmAccess: effective.crmAccess,
         layoutEligibleNow: effective.maxLifetimeLayouts > 0 && !layoutAlreadyUsed,
         layoutUsedAt: user.layoutUsedAt || null,
-        maxPlotsPerLayout: PLANS[PLAN_TIERS.PREMIUM].maxPlotsPerLayout,
+        maxPlotsPerLayout: premiumPlan.maxPlotsPerLayout,
       },
     };
   },
 
-  assertSellerFeature(user, featureKey, featureLabel) {
+  async assertSellerFeature(user, featureKey, featureLabel) {
     if (!isSellerAccount(user)) {
       throw ApiError.forbidden('Seller account (owner or broker) required');
     }
-    const effective = resolveEffectivePlan(user);
+    const plansMap = await this.getRuntimePlansMap();
+    const effective = await this.resolveDynamicEffectivePlan(user);
+    const premiumPlan = plansMap[PLAN_TIERS.PREMIUM] || PLANS[PLAN_TIERS.PREMIUM];
     if (!effective[featureKey]) {
       throw ApiError.forbidden(
-        `${featureLabel} requires an active Premium plan (₹${PLANS[PLAN_TIERS.PREMIUM].priceInr} / ${PLANS[PLAN_TIERS.PREMIUM].durationDays} days)`,
+        `${featureLabel} requires an active Premium plan (₹${premiumPlan.priceInr} / ${premiumPlan.durationDays} days)`,
       );
     }
     return effective;
@@ -140,14 +238,16 @@ export const plansService = {
         throw ApiError.forbidden('Plans apply only to owner and broker accounts');
       }
 
-      const effective = resolveEffectivePlan(seller);
+      const plansMap = await this.getRuntimePlansMap();
+      const effective = await this.resolveDynamicEffectivePlan(seller);
+      const premiumPlan = plansMap[PLAN_TIERS.PREMIUM] || PLANS[PLAN_TIERS.PREMIUM];
       const activeCount = await countActiveFn(sellerId);
 
       if (activeCount >= effective.maxActiveListings) {
         throw ApiError.forbidden(
           `Active listing limit reached (${activeCount}/${effective.maxActiveListings} on ${effective.name} plan). ` +
             (effective.id === PLAN_TIERS.FREE
-              ? `Upgrade to Premium for up to ${PLANS[PLAN_TIERS.PREMIUM].maxActiveListings} active listings.`
+              ? `Upgrade to Premium for up to ${premiumPlan.maxActiveListings} active listings.`
               : 'Move an existing active listing to sold/rented before activating another.'),
         );
       }
@@ -162,7 +262,8 @@ export const plansService = {
    * Reserves the once-per-account layout request entitlement (max 100 plots) atomically.
    */
   async reserveOncePerAccountLayout(sellerId, plotCount = 0) {
-    const maxPlots = PLANS[PLAN_TIERS.PREMIUM].maxPlotsPerLayout;
+    const plansMap = await this.getRuntimePlansMap();
+    const maxPlots = (plansMap[PLAN_TIERS.PREMIUM] || PLANS[PLAN_TIERS.PREMIUM]).maxPlotsPerLayout;
     if (plotCount > maxPlots) {
       throw ApiError.badRequest(`A layout can contain at most ${maxPlots} plots`);
     }
@@ -171,7 +272,7 @@ export const plansService = {
     if (!seller || !isSellerAccount(seller)) {
       throw ApiError.forbidden('Owner or broker account required');
     }
-    const effective = resolveEffectivePlan(seller);
+    const effective = await this.resolveDynamicEffectivePlan(seller);
     if (effective.maxLifetimeLayouts < 1) {
       throw ApiError.forbidden('Active Premium plan is required to request a plot layout');
     }

@@ -1,10 +1,12 @@
 import { PUBLIC_REGISTRATION_ROLES, ROLES } from '../constants/roles.js';
 import { PROPERTY_TYPES } from '../constants/property.js';
 import {
+  ALL_ACCOUNT_PERSONAS,
   ALL_OTP_PURPOSES,
   ALERT_FREQUENCIES,
   CONTACT_WINDOWS,
   FURNISHING_PREFERENCES,
+  OWNER_PROVIDER_MODES,
   OWNER_TIMELINES,
   USER_INTENTS,
 } from '../constants/preferences.js';
@@ -51,7 +53,7 @@ export function validateOtpVerify(input = {}) {
 
 export function validateRegister(input = {}) {
   const errors = {};
-  const { name, email, phone, password, role, phoneVerificationToken } = input;
+  const { name, email, phone, password, role, persona, phoneVerificationToken } = input;
 
   if (!name || String(name).trim().length < 2 || String(name).trim().length > 100) {
     errors.name = 'Name must be between 2 and 100 characters';
@@ -67,6 +69,9 @@ export function validateRegister(input = {}) {
   }
   if (!PUBLIC_REGISTRATION_ROLES.includes(role)) {
     errors.role = `Role must be one of: ${PUBLIC_REGISTRATION_ROLES.join(', ')}`;
+  }
+  if (persona !== undefined && persona !== null && persona !== '' && !ALL_ACCOUNT_PERSONAS.includes(persona)) {
+    errors.persona = `Account type must be one of: ${ALL_ACCOUNT_PERSONAS.join(', ')}`;
   }
   if (!phoneVerificationToken || typeof phoneVerificationToken !== 'string') {
     errors.phone = errors.phone || 'Verify your mobile number with OTP first';
@@ -197,6 +202,9 @@ export function validatePreferences(input = {}, userRoles = []) {
       }
       if (o.timeline !== undefined && !OWNER_TIMELINES.includes(o.timeline)) {
         errors['owner.timeline'] = 'Invalid timeline option';
+      }
+      if (o.providerMode !== undefined && !OWNER_PROVIDER_MODES.includes(o.providerMode)) {
+        errors['owner.providerMode'] = 'Invalid listing focus option';
       }
       if (o.preferredContactWindow !== undefined && !CONTACT_WINDOWS.includes(o.preferredContactWindow)) {
         errors['owner.preferredContactWindow'] = 'Invalid contact window';

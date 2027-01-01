@@ -18,7 +18,7 @@ function signCloudinaryParams(params, apiSecret) {
  * Falls back to non-public local staging directory in dev/test when Cloudinary keys are unset.
  */
 export const cloudinaryAdapter = {
-  async upload({ buffer, mimeType, category, ext }) {
+  async upload({ buffer, mimeType, category, ext, visibility = 'moderated_public' }) {
     if (!env.cloudinary.enabled) {
       if (env.isProduction) {
         throw new ApiError(500, 'Cloudinary credentials are required in production');
@@ -36,7 +36,7 @@ export const cloudinaryAdapter = {
     const { cloudName, apiKey, apiSecret } = env.cloudinary;
     const resourceType = mimeType === 'application/pdf' ? 'raw' : 'image';
     const timestamp = Math.floor(Date.now() / 1000);
-    const folder = `uniihub/${category}`;
+    const folder = visibility === 'private' ? `uniihub/private/${category}` : `uniihub/${category}`;
     const paramsToSign = { folder, timestamp, type: 'authenticated' };
     const signature = signCloudinaryParams(paramsToSign, apiSecret);
 
@@ -76,20 +76,64 @@ export const cloudinaryAdapter = {
       return fs.readFile(fullPath);
     }
 
-    // Stream from Cloudinary authenticated URL using signed timestamp URL
+    // Stream from Cloudinary authenticated download endpoint using signed timestamp
     const { cloudName, apiKey, apiSecret } = env.cloudinary;
     const resourceType = fileDoc.mimeType === 'application/pdf' ? 'raw' : 'image';
-    const expiresAt = Math.floor(Date.now() / 1000) + 120;
-    const toSign = { expires_at: expiresAt, public_id: fileDoc.storageKey };
+    const timestamp = Math.floor(Date.now() / 1000);
+    const toSign = { public_id: fileDoc.storageKey, timestamp, type: 'authenticated' };
     const signature = signCloudinaryParams(toSign, apiSecret);
     const downloadUrl =
       `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/download` +
       `?public_id=${encodeURIComponent(fileDoc.storageKey)}` +
       `&type=authenticated&api_key=${encodeURIComponent(apiKey)}` +
-      `&expires_at=${expiresAt}&signature=${signature}`;
+      `&timestamp=${timestamp}&signature=${signature}`;
 
     const res = await fetch(downloadUrl, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw ApiError.notFound('Media asset could not be retrieved');
+    if (!res.ok) throw ApiError.notFound(`Media asset could not be retrieved (${res.status})`);
     return Buffer.from(await res.arrayBuffer());
+  },
+
+  buildOptimizedUrl(fileDoc, { width = 1200, quality = 'auto', format = 'auto' } = {}) {
+    if (!fileDoc || fileDoc.provider !== 'cloudinary' || !env.cloudinary.cloudName) {
+      return '';
+    }
+    const resourceType = fileDoc.mimeType === 'application/pdf' ? 'raw' : 'image';
+    if (resourceType === 'raw') {
+      return `https://res.cloudinary.com/${env.cloudinary.cloudName}/raw/authenticated/${fileDoc.storageKey}`;
+    }
+    return `https://res.cloudinary.com/${env.cloudinary.cloudName}/image/authenticated/f_${format},q_${quality},w_${width},c_limit/${fileDoc.storageKey}`;
+  },
+
+  async deleteAsset(fileDoc, { fetchImpl = fetch } = {}) {
+    if (!fileDoc) return { deleted: false };
+    if (fileDoc.provider === 'cloudinary_staging') {
+      const fullPath = path.join(env.cloudinaryStagingDir, path.basename(fileDoc.storageKey));
+      await fs.unlink(fullPath).catch(() => {});
+      return { deleted: true, provider: 'cloudinary_staging' };
+    }
+    if (!env.cloudinary.enabled) {
+      return { deleted: false, reason: 'cloudinary_not_configured' };
+    }
+    const { cloudName, apiKey, apiSecret } = env.cloudinary;
+    const resourceType = fileDoc.mimeType === 'application/pdf' ? 'raw' : 'image';
+    const timestamp = Math.floor(Date.now() / 1000);
+    const paramsToSign = { public_id: fileDoc.storageKey, timestamp, type: 'authenticated' };
+    const signature = signCloudinaryParams(paramsToSign, apiSecret);
+
+    const form = new FormData();
+    form.append('public_id', fileDoc.storageKey);
+    form.append('type', 'authenticated');
+    form.append('api_key', apiKey);
+    form.append('timestamp', String(timestamp));
+    form.append('signature', signature);
+
+    const endpoint = `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/destroy`;
+    const res = await fetchImpl(endpoint, {
+      method: 'POST',
+      body: form,
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = await res.json().catch(() => null);
+    return { deleted: Boolean(res.ok && data?.result === 'ok'), provider: 'cloudinary', result: data?.result || null };
   },
 };

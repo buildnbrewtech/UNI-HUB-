@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { OTP_PURPOSES, normalizePhone } from '@uniihub/shared';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
-import { smsService } from '../notifications/index.js';
+import { emailService, smsService } from '../notifications/index.js';
 import { usersService } from '../users/user.service.js';
 import { OtpVerification } from './otp.model.js';
 
@@ -16,10 +16,11 @@ function hashesMatch(a, b) {
 }
 
 export const otpService = {
-  async sendOtp({ phone: rawPhone, purpose, actorUserId }) {
+  async sendOtp({ phone: rawPhone, email: rawEmail, purpose, actorUserId }) {
     const phone = normalizePhone(rawPhone);
     if (!phone) throw ApiError.badRequest('Enter a valid 10-digit mobile number');
 
+    let targetUser = null;
     if (purpose === OTP_PURPOSES.REGISTER) {
       if (await usersService.existsByPhone(phone)) {
         throw ApiError.conflict('An account with this mobile number already exists');
@@ -29,6 +30,7 @@ export const otpService = {
       if (existing && existing.id !== actorUserId) {
         throw ApiError.conflict('This mobile number is already linked to another account');
       }
+      targetUser = actorUserId ? await usersService.findById(actorUserId) : null;
     } else if (purpose === OTP_PURPOSES.RESET_PASSWORD) {
       const existing = await usersService.findByPhone(phone);
       if (!existing) {
@@ -37,10 +39,12 @@ export const otpService = {
       if (!existing.isActive || existing.isBlocked) {
         throw ApiError.forbidden('This account has been blocked or disabled');
       }
+      targetUser = existing;
     }
 
     const now = Date.now();
     const current = await OtpVerification.findOne({ phone, purpose });
+    const isResend = Boolean(current);
     if (current && current.lastSentAt) {
       const elapsedSec = (now - current.lastSentAt.getTime()) / 1000;
       if (elapsedSec < env.otpResendCooldownSeconds) {
@@ -67,6 +71,31 @@ export const otpService = {
     );
 
     await smsService.sendOtp({ phone, otp, purpose });
+
+    const recipientEmail = rawEmail || targetUser?.email || '';
+    if (recipientEmail) {
+      const purposeLabels = {
+        [OTP_PURPOSES.REGISTER]: 'account registration',
+        [OTP_PURPOSES.RESET_PASSWORD]: 'password reset',
+        [OTP_PURPOSES.CHANGE_PHONE]: 'mobile number change',
+        login: 'account login',
+      };
+      await emailService.sendTemplateEmailSafe({
+        toEmail: recipientEmail,
+        toName: targetUser?.name || '',
+        template: 'auth_otp',
+        variables: {
+          name: targetUser?.name || 'User',
+          otp,
+          purpose,
+          purposeLabel: purposeLabels[purpose] || 'account verification',
+          expiresInSeconds: env.otpTtlSeconds,
+          isResend,
+        },
+        dedupeKey: `otp:${purpose}:${recipientEmail}:${otp}`,
+        tags: ['auth-otp'],
+      });
+    }
 
     return {
       phone,

@@ -18,8 +18,9 @@ import {
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { auditService } from '../audit/audit.service.js';
-import { notificationService } from '../notifications/notification.service.js';
+import { emailService, notificationService } from '../notifications/index.js';
 import { plansService } from '../plans/plan.service.js';
+import { User } from '../users/user.model.js';
 import { PaymentOrder } from './payment.model.js';
 import {
   getRazorpayRuntimeConfig,
@@ -313,7 +314,7 @@ export const paymentsService = {
     if (event === 'payment.failed') {
       const paymentEntity = parsedBody?.payload?.payment?.entity;
       if (paymentEntity?.order_id) {
-        await PaymentOrder.updateOne(
+        const failedOrder = await PaymentOrder.findOneAndUpdate(
           {
             razorpayOrderId: paymentEntity.order_id,
             status: PAYMENT_ORDER_STATUS.CREATED,
@@ -322,7 +323,33 @@ export const paymentsService = {
             $set: { status: PAYMENT_ORDER_STATUS.FAILED },
             $addToSet: { processedWebhookEvents: eventKey },
           },
+          { returnDocument: 'after' },
         );
+        if (failedOrder) {
+          const payer = await User.findById(failedOrder.user).select('name email');
+          if (payer?.email) {
+            await emailService.sendTemplateEmailSafe({
+              toEmail: payer.email,
+              toName: payer.name,
+              template: 'payment_status',
+              variables: {
+                name: payer.name,
+                subject: 'Payment Failed — UniiHub',
+                heading: 'Your payment could not be completed',
+                message:
+                  'Your recent payment attempt failed. No access or subscription was activated and no charges were captured.',
+                details: [
+                  { label: 'Order ID', value: failedOrder.razorpayOrderId },
+                  { label: 'Amount', value: `₹${(failedOrder.totalPaise / 100).toFixed(2)}` },
+                ],
+                ctaLabel: 'Try Again',
+                ctaUrl: '/dashboard',
+              },
+              dedupeKey: `payment:failed:${failedOrder.id}`,
+              tags: ['payment'],
+            });
+          }
+        }
       }
       return { acknowledged: true };
     }
@@ -457,6 +484,34 @@ export const paymentsService = {
         link: '/dashboard',
       });
 
+      const subscriber = await User.findById(claimed.user).select('name email');
+      if (subscriber?.email) {
+        await emailService.sendTemplateEmailSafe({
+          toEmail: subscriber.email,
+          toName: subscriber.name,
+          template: 'payment_status',
+          variables: {
+            name: subscriber.name,
+            subject: grant.wasEarlyRenewal
+              ? 'Premium Subscription Renewed — UniiHub'
+              : 'Premium Subscription Activated — UniiHub',
+            heading: grant.wasEarlyRenewal
+              ? 'Your Premium plan has been renewed'
+              : 'Your Premium plan is now active',
+            message: `Payment of ₹${(claimed.totalPaise / 100).toFixed(2)} was captured. Your Premium plan benefits are active until ${grant.expiresAt.toLocaleDateString()}.`,
+            details: [
+              { label: 'Receipt Number', value: claimed.receiptNumber },
+              { label: 'Amount Paid', value: `₹${(claimed.totalPaise / 100).toFixed(2)}` },
+              { label: 'Valid Until', value: grant.expiresAt.toLocaleDateString() },
+            ],
+            ctaLabel: 'Open Dashboard',
+            ctaUrl: '/dashboard',
+          },
+          dedupeKey: `payment:premium:${claimed.id}`,
+          tags: ['payment', 'subscription'],
+        });
+      }
+
       await auditService.record({
         actor: { id: String(claimed.user), roles: [] },
         action: 'payment.premium_fulfilled',
@@ -562,6 +617,34 @@ export const paymentsService = {
         buyerId: String(claimed.user),
         sellerId: String(availability.sellerId),
         order: claimed,
+      });
+    }
+
+    const buyerUser = await User.findById(claimed.user).select('name email');
+    if (buyerUser?.email) {
+      await emailService.sendTemplateEmailSafe({
+        toEmail: buyerUser.email,
+        toName: buyerUser.name,
+        template: 'payment_status',
+        variables: {
+          name: buyerUser.name,
+          subject: 'Contact & Location Unlocked — UniiHub',
+          heading: 'Payment successful & contact access unlocked',
+          message:
+            'Your payment has been verified. Exact location, map access, and verified seller contact details are now unlocked on the listing page.',
+          details: [
+            { label: 'Receipt Number', value: claimed.receiptNumber },
+            { label: 'Amount Paid', value: `₹${(claimed.totalPaise / 100).toFixed(2)}` },
+            { label: 'Unlocked Target', value: `${claimed.targetType} (${claimed.targetId})` },
+          ],
+          ctaLabel: 'View Unlocked Listing',
+          ctaUrl:
+            claimed.targetType === UNLOCK_TARGET_TYPES.LAYOUT
+              ? `/layouts/${claimed.targetId}`
+              : `/properties/${claimed.targetId}`,
+        },
+        dedupeKey: `payment:unlock:${claimed.id}`,
+        tags: ['payment', 'unlock'],
       });
     }
 
@@ -691,6 +774,32 @@ export const paymentsService = {
       body: `₹${(nextRefunded / 100).toFixed(2)} refunded on order ${order.receiptNumber || order.razorpayOrderId}.${isFullRefund && wasFulfilled ? ' Associated access has been removed.' : ''}`,
       link: '/dashboard',
     });
+
+    const refundUser = await User.findById(order.user).select('name email');
+    if (refundUser?.email) {
+      await emailService.sendTemplateEmailSafe({
+        toEmail: refundUser.email,
+        toName: refundUser.name,
+        template: 'payment_status',
+        variables: {
+          name: refundUser.name,
+          subject: isFullRefund
+            ? 'Full Refund Processed — UniiHub'
+            : 'Partial Refund Processed — UniiHub',
+          heading: isFullRefund ? 'Your full refund is processed' : 'Your partial refund is processed',
+          message: `A refund of ₹${(nextRefunded / 100).toFixed(2)} has been processed for order ${order.receiptNumber || order.razorpayOrderId}.${isFullRefund && wasFulfilled ? ' Associated unlock or plan access has been removed.' : ''}`,
+          details: [
+            { label: 'Order / Receipt', value: order.receiptNumber || order.razorpayOrderId },
+            { label: 'Refunded Amount', value: `₹${(nextRefunded / 100).toFixed(2)}` },
+            ...(reason ? [{ label: 'Reason', value: reason }] : []),
+          ],
+          ctaLabel: 'View Payment History',
+          ctaUrl: '/dashboard',
+        },
+        dedupeKey: `payment:refund:${order.id}:${nextRefunded}`,
+        tags: ['payment', 'refund'],
+      });
+    }
 
     await auditService.record({
       actor,

@@ -118,6 +118,26 @@ export function validateProperty(
       errors[idListField] = `${idListField} must be an array`;
     }
   }
+  for (const tagField of ['amenities', 'highlights']) {
+    if (input[tagField] !== undefined) {
+      if (!Array.isArray(input[tagField]) || input[tagField].length > 30) {
+        errors[tagField] = `${tagField} must be an array of at most 30 items`;
+      } else {
+        for (const item of input[tagField]) {
+          const text = String(item || '').trim();
+          if (text.length > 80) {
+            errors[tagField] = `Each ${tagField} item must be 80 characters or fewer`;
+            break;
+          }
+          const violation = detectContactDetails(text);
+          if (violation) {
+            errors[tagField] = violation;
+            break;
+          }
+        }
+      }
+    }
+  }
 
   if (requireConsent && input.consentAccepted !== true) {
     errors.consentAccepted =

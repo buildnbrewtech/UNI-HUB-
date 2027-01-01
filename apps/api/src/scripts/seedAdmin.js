@@ -17,27 +17,32 @@ async function main() {
   await connectDB();
   const email = ADMIN_EMAIL.toLowerCase().trim();
   const phone = ADMIN_PHONE ? normalizePhone(ADMIN_PHONE) : '';
+  const phoneInUse = phone ? await User.exists({ phone, email: { $ne: email } }) : false;
+  const attachPhone = Boolean(phone && !phoneInUse);
+  if (phone && phoneInUse) {
+    console.log('[seed] Note: ADMIN_PHONE is already linked to another account; creating admin with email login only.');
+  }
   const existing = await User.findOne({ email });
 
   if (existing) {
-    if (!existing.roles.includes(ROLES.ADMIN)) {
-      existing.roles.push(ROLES.ADMIN);
+    if (!existing.roles.includes(ROLES.SUPER_ADMIN)) {
+      existing.roles.push(ROLES.SUPER_ADMIN);
     }
-    if (phone && !existing.phone) {
+    if (attachPhone && !existing.phone) {
       existing.phone = phone;
       existing.mobileVerified = true;
     }
     await existing.save();
-    console.log(`[seed] Ensured admin role on ${email}`);
+    console.log(`[seed] Ensured super_admin role on ${email}`);
   } else {
     await User.create({
       name: ADMIN_NAME,
       email,
-      ...(phone && { phone, mobileVerified: true }),
+      ...(attachPhone && { phone, mobileVerified: true }),
       passwordHash: await authService.hashPassword(ADMIN_PASSWORD),
-      roles: [ROLES.ADMIN],
+      roles: [ROLES.SUPER_ADMIN],
     });
-    console.log(`[seed] Admin created: ${email}`);
+    console.log(`[seed] Super Admin created: ${email}`);
   }
 }
 

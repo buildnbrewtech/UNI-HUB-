@@ -17,9 +17,10 @@ export const authController = {
   },
 
   async sendOtp(req, res) {
-    const { phone, purpose } = req.body;
+    const { phone, email, purpose } = req.body;
     const data = await otpService.sendOtp({
       phone,
+      email,
       purpose,
       actorUserId: req.user?.id,
     });
@@ -33,13 +34,14 @@ export const authController = {
   },
 
   async register(req, res) {
-    const { name, email, phone, password, role, phoneVerificationToken } = req.body;
+    const { name, email, phone, password, role, persona, phoneVerificationToken } = req.body;
     const { user, token } = await authService.register({
       name,
       email,
       phone,
       password,
       role,
+      persona,
       phoneVerificationToken,
     });
     const csrfToken = issueAuthCookies(res, token);

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { MODERATION_STATUS, ROLES } from '@uniihub/shared';
+import { MODERATION_STATUS, hasAdminScope } from '@uniihub/shared';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { auditService } from '../audit/index.js';
@@ -8,7 +8,7 @@ import { FileAsset } from './file.model.js';
 import { validateUploadedFile } from './magicBytes.js';
 import { privateStorageAdapter } from './privateStorage.adapter.js';
 
-const isAdmin = (user) => Boolean(user?.roles?.includes(ROLES.ADMIN));
+const isAdmin = (user) => hasAdminScope(user, 'operations');
 const isUploader = (user, fileDoc) =>
   Boolean(user) && String(fileDoc.uploader?._id ?? fileDoc.uploader) === user.id;
 
@@ -39,20 +39,34 @@ export const filesService = {
     let remoteUrl = '';
 
     if (policy.visibility === 'private') {
-      const uploaded = await privateStorageAdapter.upload({
-        buffer: file.buffer,
-        mimeType: detectedMime,
-        category,
-        ext,
-      });
-      provider = uploaded.provider;
-      storageKey = uploaded.storageKey;
+      if (env.privateS3.enabled || !env.cloudinary.enabled) {
+        const uploaded = await privateStorageAdapter.upload({
+          buffer: file.buffer,
+          mimeType: detectedMime,
+          category,
+          ext,
+        });
+        provider = uploaded.provider;
+        storageKey = uploaded.storageKey;
+      } else {
+        const uploaded = await cloudinaryAdapter.upload({
+          buffer: file.buffer,
+          mimeType: detectedMime,
+          category,
+          ext,
+          visibility: 'private',
+        });
+        provider = uploaded.provider;
+        storageKey = uploaded.storageKey;
+        remoteUrl = uploaded.remoteUrl;
+      }
     } else {
       const uploaded = await cloudinaryAdapter.upload({
         buffer: file.buffer,
         mimeType: detectedMime,
         category,
         ext,
+        visibility: policy.visibility,
       });
       provider = uploaded.provider;
       storageKey = uploaded.storageKey;
@@ -188,12 +202,39 @@ export const filesService = {
       throw ApiError.forbidden('Invalid signed document link');
     }
 
-    const buffer = await privateStorageAdapter.readBuffer(fileDoc);
+    const buffer =
+      fileDoc.provider === 'cloudinary' || fileDoc.provider === 'cloudinary_staging'
+        ? await cloudinaryAdapter.readBuffer(fileDoc)
+        : await privateStorageAdapter.readBuffer(fileDoc);
 
     return {
       buffer,
       mimeType: fileDoc.mimeType,
       originalName: fileDoc.originalName,
     };
+  },
+
+  async deleteFile(fileId, actor) {
+    const fileDoc = await FileAsset.findById(fileId).select('+storageKey +remoteUrl');
+    if (!fileDoc) throw ApiError.notFound('File not found');
+    if (!isUploader(actor, fileDoc) && !isAdmin(actor)) {
+      throw ApiError.forbidden('You do not have permission to delete this file');
+    }
+
+    if (fileDoc.provider === 'cloudinary' || fileDoc.provider === 'cloudinary_staging') {
+      await cloudinaryAdapter.deleteAsset(fileDoc);
+    }
+
+    await fileDoc.deleteOne();
+    await auditService.record({
+      actor,
+      action: 'file.deleted',
+      targetType: 'FileAsset',
+      targetId: fileId,
+      summary: `Deleted ${fileDoc.category} file (${fileDoc.originalName})`,
+      metadata: { provider: fileDoc.provider, visibility: fileDoc.visibility },
+    });
+
+    return { deleted: true, id: fileId, provider: fileDoc.provider };
   },
 };

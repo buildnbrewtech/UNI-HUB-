@@ -25,6 +25,9 @@ process.env.CLIENT_ORIGIN = 'http://localhost:5173';
 process.env.PRIVATE_STORAGE_DIR = path.join(tmpRoot, 'private');
 process.env.CLOUDINARY_STAGING_DIR = path.join(tmpRoot, 'cloudinary-staging');
 process.env.PLOT_HOLD_HOURS = '24';
+process.env.RAZORPAY_KEY_ID = '';
+process.env.RAZORPAY_KEY_SECRET = '';
+process.env.RAZORPAY_WEBHOOK_SECRET = '';
 
 const mongoHost = process.env.TEST_MONGO_HOST || 'mongodb://127.0.0.1:27017';
 process.env.MONGODB_URI = `${mongoHost}/uniihub_test_p5`;
@@ -458,5 +461,405 @@ describe('Phase 5 — Plot Map (Layouts, GeoJSON Plots, SVG Preview, Satellite U
 
     // Verify 100-plot max constant is enforced
     assert.equal(MAX_PLOTS_PER_LAYOUT, 100);
+  });
+
+  it('supports Admin-to-Provider mapping workflow, boundary/common-area saving, correction requests, and isolation', async () => {
+    // 1. Admin saves project boundary & common areas (road + entrance)
+    const geoRes = await adminClient.request('PATCH', `/layouts/${layoutId}/mapping-geometry`, {
+      body: {
+        projectBoundary: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [73.785, 18.558],
+              [73.788, 18.558],
+              [73.788, 18.561],
+              [73.785, 18.561],
+              [73.785, 18.558],
+            ],
+          ],
+        },
+        commonAreas: [
+          {
+            id: 'road-1',
+            type: 'road',
+            label: '40 ft Main Road',
+            geometryType: 'LineString',
+            coordinates: [
+              [73.7855, 18.559],
+              [73.7875, 18.559],
+            ],
+          },
+          {
+            id: 'gate-1',
+            type: 'entrance',
+            label: 'Main Gate',
+            geometryType: 'Point',
+            coordinates: [73.7855, 18.5585],
+          },
+        ],
+      },
+    });
+    assert.equal(geoRes.status, 200);
+    assert.equal(geoRes.json.data.layout.projectBoundary.type, 'Polygon');
+    assert.equal(geoRes.json.data.layout.commonAreas.length, 2);
+
+    // 2. Admin sets workflow to mapping_completed -> notifies provider
+    const compRes = await adminClient.request('PATCH', `/layouts/${layoutId}/mapping-workflow`, {
+      body: { mappingStatus: 'mapping_completed' },
+    });
+    assert.equal(compRes.status, 200);
+    assert.equal(compRes.json.data.layout.mappingStatus, 'mapping_completed');
+    assert.ok(compRes.json.data.layout.mappingCompletedAt);
+
+    // 3. Another provider CANNOT review or edit someone else's layout
+    const otherRev = await freeSellerClient.request('POST', `/layouts/${layoutId}/provider-review`, {
+      body: { action: 'approve_for_publish' },
+    });
+    assert.equal(otherRev.status, 403);
+
+    // 4. Owning provider requests a correction -> returns to mapping_in_progress
+    const corrRes = await premiumSellerClient.request(
+      'POST',
+      `/layouts/${layoutId}/provider-review`,
+      { body: { action: 'request_correction', note: 'Update Plot P-01 dimensions to 40x50 ft' } },
+    );
+    assert.equal(corrRes.status, 200);
+    assert.equal(corrRes.json.data.layout.mappingStatus, 'mapping_in_progress');
+
+    // 5. Provider CANNOT directly publish or update admin workflow
+    const providerPubTry = await premiumSellerClient.request(
+      'PATCH',
+      `/layouts/${layoutId}/mapping-workflow`,
+      { body: { mappingStatus: 'published' } },
+    );
+    assert.equal(providerPubTry.status, 403);
+
+    // 6. Admin completes again -> provider confirms for publication -> admin publishes
+    await adminClient.request('PATCH', `/layouts/${layoutId}/mapping-workflow`, {
+      body: { mappingStatus: 'mapping_completed' },
+    });
+    const confirmRes = await premiumSellerClient.request(
+      'POST',
+      `/layouts/${layoutId}/provider-review`,
+      { body: { action: 'approve_for_publish' } },
+    );
+    assert.equal(confirmRes.status, 200);
+    assert.equal(confirmRes.json.data.layout.mappingStatus, 'approved');
+
+    const pubRes = await adminClient.request('PATCH', `/layouts/${layoutId}/mapping-workflow`, {
+      body: { mappingStatus: 'published' },
+    });
+    assert.equal(pubRes.status, 200);
+    assert.equal(pubRes.json.data.layout.mappingStatus, 'published');
+    assert.equal(pubRes.json.data.layout.status, 'live');
+  });
+
+  it('supports Broker private plot drafts, self-drawing, cross-broker isolation, restricted client preview, admin verification, and approved-layout revision locks', async () => {
+    // Register a second broker to test cross-broker isolation and verification submission
+    const broker2Client = new TestClient(baseUrl);
+    const b2Reg = await registerViaOtp(broker2Client, {
+      name: 'Broker Two',
+      email: 'broker2-p5@uniihub.test',
+      phone: '9555544444',
+      role: ROLES.BROKER,
+    });
+    assert.equal(b2Reg.status, 201);
+    const broker2User = b2Reg.json.data.user;
+
+    // 1. Free broker can create, reopen, edit, and delete a PRIVATE DRAFT without Admin approval
+    const tempDraftRes = await freeSellerClient.request('POST', '/layouts', {
+      body: {
+        title: 'Temp Private Client Draft',
+        city: 'Nagpur',
+        locality: 'Wardha Road',
+        coordinates: { lat: 21.11, lng: 79.05 },
+        estimatedPlots: 8,
+        asDraft: true,
+      },
+    });
+    assert.equal(tempDraftRes.status, 201, JSON.stringify(tempDraftRes.json));
+    const tempDraftId = tempDraftRes.json.data.layout.id;
+    assert.equal(tempDraftRes.json.data.layout.status, LAYOUT_STATUS.DRAFT);
+    assert.equal(tempDraftRes.json.data.layout.isPrivateDraft, true);
+
+    // Another broker CANNOT delete it
+    const illegalDel = await broker2Client.request('DELETE', `/layouts/${tempDraftId}`);
+    assert.equal(illegalDel.status, 403);
+
+    // Owning broker CAN delete their private draft
+    const legalDel = await freeSellerClient.request('DELETE', `/layouts/${tempDraftId}`);
+    assert.equal(legalDel.status, 200);
+    assert.equal(legalDel.json.data.deleted, true);
+
+    // 2. Broker2 creates a rich private draft and draws boundary, road, entrance, amenity & plots
+    const draftRes = await broker2Client.request('POST', '/layouts', {
+      body: {
+        title: 'Bavdhan Ridge Private Draft',
+        developerName: 'Ridge Infra',
+        description: 'Private broker plot draft near Bavdhan for client walkthroughs.',
+        city: 'Pune',
+        locality: 'Bavdhan',
+        coordinates: { lat: 18.5145, lng: 73.7788 }, // within ~50m of Sahyadri Greens to test duplicate flag on submit
+        totalAreaSqFt: 42000,
+        estimatedPlots: 12,
+        amenities: ['Internal Concrete Road', 'Main Gate Arch'],
+        asDraft: true,
+      },
+    });
+    assert.equal(draftRes.status, 201);
+    const privId = draftRes.json.data.layout.id;
+
+    // Draw overall project boundary + internal road + entrance + park + amenity
+    const selfGeo = await broker2Client.request('PATCH', `/layouts/${privId}/seller-geometry`, {
+      body: {
+        projectBoundary: {
+          type: 'Polygon',
+          coordinates: [
+            [
+              [73.778, 18.514],
+              [73.78, 18.514],
+              [73.78, 18.5155],
+              [73.778, 18.5155],
+              [73.778, 18.514],
+            ],
+          ],
+        },
+        commonAreas: [
+          {
+            id: 'rd-1',
+            type: 'road',
+            label: '30 ft Internal Road',
+            geometryType: 'LineString',
+            coordinates: [
+              [73.7782, 18.5145],
+              [73.7798, 18.5145],
+            ],
+          },
+          {
+            id: 'ent-1',
+            type: 'entrance',
+            label: 'East Entrance Arch',
+            geometryType: 'Point',
+            coordinates: [73.7782, 18.5142],
+          },
+          {
+            id: 'am-1',
+            type: 'amenity',
+            label: 'Clubhouse Zone',
+            geometryType: 'Polygon',
+            coordinates: [makeSquareGeoJson(8, 18.5142, 73.7785).coordinates[0]],
+          },
+        ],
+      },
+    });
+    assert.equal(selfGeo.status, 200);
+    assert.equal(selfGeo.json.data.layout.commonAreas.length, 3);
+
+    // Draw plot in sq_yd (200 sq yd -> 1800 sq ft)
+    const addPlotRes = await broker2Client.request('POST', `/layouts/${privId}/seller-plots`, {
+      body: {
+        plotNumber: 'B-01',
+        areaValue: 200,
+        areaUnit: 'sq_yd',
+        dimensions: '30 x 60 ft',
+        facing: 'east',
+        price: 4800000,
+        status: PLOT_STATUS.AVAILABLE,
+        boundary: makeSquareGeoJson(3, 18.5143, 73.7785),
+      },
+    });
+    assert.equal(addPlotRes.status, 201, JSON.stringify(addPlotRes.json));
+    const bPlotId = addPlotRes.json.data.layout.plots[0].id;
+    assert.equal(addPlotRes.json.data.layout.plots[0].sizeSqFt, 1800);
+    assert.equal(addPlotRes.json.data.layout.plots[0].areaUnit, 'sq_yd');
+
+    // Update plot price & reopen draft
+    const updPlot = await broker2Client.request(
+      'PATCH',
+      `/layouts/${privId}/seller-plots/${bPlotId}`,
+      { body: { price: 4950000 } },
+    );
+    assert.equal(updPlot.status, 200);
+    assert.equal(updPlot.json.data.layout.plots[0].price, 4950000);
+
+    // 3. Cross-broker isolation & public/admin invisibility
+    const otherRead = await freeSellerClient.request('GET', `/layouts/${privId}`);
+    assert.equal(otherRead.status, 403);
+    const otherEdit = await freeSellerClient.request('PATCH', `/layouts/${privId}`, {
+      body: { title: 'Hijack Title' },
+    });
+    assert.equal(otherEdit.status, 403);
+    const otherAddPlot = await freeSellerClient.request('POST', `/layouts/${privId}/seller-plots`, {
+      body: {
+        plotNumber: 'X-99',
+        sizeSqFt: 1000,
+        facing: 'north',
+        price: 1000000,
+        boundary: makeSquareGeoJson(4, 18.5143, 73.7785),
+      },
+    });
+    assert.equal(otherAddPlot.status, 403);
+
+    const anonClient = new TestClient(baseUrl);
+    const pubList = await anonClient.request('GET', '/layouts');
+    assert.equal(
+      pubList.json.data.layouts.some((l) => l.id === privId),
+      false,
+      'Private drafts must never appear in public Marketplace searches',
+    );
+    const adminQueueAll = await adminClient.request('GET', '/layouts/admin/queue?status=all');
+    assert.equal(
+      adminQueueAll.json.data.layouts.some((l) => l.id === privId),
+      false,
+      'Private drafts must not enter Admin queue before broker submits for verification',
+    );
+
+    // 4. Restricted private client presentation link (no private docs, address, or seller phone leaked)
+    const shareEnable = await broker2Client.request('POST', `/layouts/${privId}/client-preview`, {
+      body: { enabled: true },
+    });
+    assert.equal(shareEnable.status, 200);
+    const previewToken = shareEnable.json.data.layout.clientPreviewToken;
+    assert.ok(previewToken && previewToken.length >= 24);
+
+    const clientView = await anonClient.request('GET', `/layouts/client-preview/${previewToken}`);
+    assert.equal(clientView.status, 200);
+    assert.equal(clientView.json.data.layout.isClientPreview, true);
+    assert.equal(clientView.json.data.layout.isVerifiedPublic, false);
+    assert.equal(clientView.json.data.layout.exactAddress, undefined);
+    assert.equal(clientView.json.data.layout.sellerContact, undefined);
+    assert.equal(clientView.json.data.layout.ownershipDocs, undefined);
+    assert.equal(clientView.json.data.layout.plots[0].boundary.type, 'Polygon');
+
+    // Revoking token immediately blocks client link
+    await broker2Client.request('POST', `/layouts/${privId}/client-preview`, {
+      body: { enabled: false, revoke: true },
+    });
+    const afterRevoke = await anonClient.request('GET', `/layouts/client-preview/${previewToken}`);
+    assert.equal(afterRevoke.status, 404);
+
+    // 5. Submit for UniiHub Verification: requires docs + consent + active Premium plan
+    const docUp = await broker2Client.uploadFile({
+      buffer: VALID_PDF,
+      filename: 'broker-dev-authority.pdf',
+      mimeType: 'application/pdf',
+      category: FILE_CATEGORIES.OWNERSHIP_DOC,
+    });
+    assert.equal(docUp.status, 201);
+
+    // Free broker2 cannot submit for public publishing without Premium entitlement
+    const freeSubmitTry = await broker2Client.request('POST', `/layouts/${privId}/submit`, {
+      body: {
+        exactAddress: 'Survey 49/1, Bavdhan Ridge Road, Pune',
+        ownershipDocIds: [docUp.json.data.id],
+        consentAccepted: true,
+      },
+    });
+    assert.equal(freeSubmitTry.status, 403);
+
+    // Assign Premium to broker2 -> submission succeeds and flags nearby duplicate project!
+    const futureIso = new Date(Date.now() + 30 * 86400_000).toISOString();
+    await adminClient.request('PATCH', `/plans/admin/users/${broker2User.id}`, {
+      body: { tier: PLAN_TIERS.PREMIUM, expiresAt: futureIso },
+    });
+
+    const submitRes = await broker2Client.request('POST', `/layouts/${privId}/submit`, {
+      body: {
+        exactAddress: 'Survey 49/1, Bavdhan Ridge Road, Pune',
+        ownershipDocIds: [docUp.json.data.id],
+        consentAccepted: true,
+      },
+    });
+    assert.equal(submitRes.status, 200, JSON.stringify(submitRes.json));
+    assert.equal(submitRes.json.data.layout.isPrivateDraft, false);
+    assert.equal(submitRes.json.data.layout.status, LAYOUT_STATUS.PENDING);
+    assert.equal(submitRes.json.data.layout.duplicateFlagged, true);
+
+    // Pending layout STILL does not appear publicly
+    const pubWhilePending = await anonClient.request('GET', '/layouts');
+    assert.equal(
+      pubWhilePending.json.data.layouts.some((l) => l.id === privId),
+      false,
+    );
+
+    // Admin rejects with reason -> still never public, broker sees reason
+    const rejRes = await adminClient.request('PATCH', `/layouts/${privId}/mapping-workflow`, {
+      body: {
+        mappingStatus: 'rejected',
+        note: 'Upload clearer sanctioned layout order matching northern boundary.',
+      },
+    });
+    assert.equal(rejRes.status, 200);
+    const pubWhileRejected = await anonClient.request('GET', '/layouts');
+    assert.equal(
+      pubWhileRejected.json.data.layouts.some((l) => l.id === privId),
+      false,
+    );
+
+    // Broker resubmits (without burning a second entitlement) -> Admin approves & publishes!
+    const resubRes = await broker2Client.request('POST', `/layouts/${privId}/submit`, {
+      body: { note: 'Attached clarified boundary notes' },
+    });
+    assert.equal(resubRes.status, 200);
+
+    const approvePub = await adminClient.request('PATCH', `/layouts/${privId}/mapping-workflow`, {
+      body: { mappingStatus: 'published', note: 'Verified documents and boundaries' },
+    });
+    assert.equal(approvePub.status, 200);
+    assert.equal(approvePub.json.data.layout.status, LAYOUT_STATUS.LIVE);
+
+    const pubAfterApprove = await anonClient.request('GET', '/layouts');
+    assert.equal(
+      pubAfterApprove.json.data.layouts.some((l) => l.id === privId),
+      true,
+    );
+
+    // 6. Approved layout boundary lock & Revision re-verification workflow
+    const directBoundaryChange = await broker2Client.request(
+      'PATCH',
+      `/layouts/${privId}/seller-geometry`,
+      { body: { commonAreas: [] } },
+    );
+    assert.equal(directBoundaryChange.status, 409);
+
+    const directPlotAdd = await broker2Client.request('POST', `/layouts/${privId}/seller-plots`, {
+      body: {
+        plotNumber: 'B-02',
+        sizeSqFt: 1500,
+        facing: 'north',
+        price: 4200000,
+        boundary: makeSquareGeoJson(5, 18.5143, 73.7785),
+      },
+    });
+    assert.equal(directPlotAdd.status, 409);
+
+    // Broker submits a staged Revision -> live public title/boundaries remain unchanged until Admin approves!
+    const revSubmit = await broker2Client.request('POST', `/layouts/${privId}/revisions`, {
+      body: {
+        title: 'Bavdhan Ridge Verified Phase 1 (Revised)',
+        note: 'Updated phase title and north survey corner per revised demarcation',
+        submit: true,
+      },
+    });
+    assert.equal(revSubmit.status, 200);
+    assert.equal(revSubmit.json.data.layout.hasPendingRevision, true);
+
+    const liveBeforeApprove = await anonClient.request('GET', `/layouts/${privId}`);
+    assert.equal(liveBeforeApprove.json.data.layout.title, 'Bavdhan Ridge Private Draft');
+
+    // Admin approves revision -> live layout updates & decisionHistory records audit trail
+    const revDecide = await adminClient.request('POST', `/layouts/${privId}/revisions/decide`, {
+      body: { decision: 'approve', reason: 'Demarcation revision verified' },
+    });
+    assert.equal(revDecide.status, 200);
+    assert.equal(revDecide.json.data.layout.hasPendingRevision, false);
+    assert.ok(revDecide.json.data.layout.decisionHistory.length >= 4);
+
+    const liveAfterApprove = await anonClient.request('GET', `/layouts/${privId}`);
+    assert.equal(
+      liveAfterApprove.json.data.layout.title,
+      'Bavdhan Ridge Verified Phase 1 (Revised)',
+    );
   });
 });

@@ -1,8 +1,11 @@
 import { FACING_DIRECTIONS } from '../constants/property.js';
 import {
+  ALL_PLOT_AREA_UNITS,
   ALL_PLOT_STATUSES,
   LAYOUT_STATUS,
   MAX_PLOTS_PER_LAYOUT,
+  PLOT_AREA_UNITS,
+  convertPlotAreaToSqFt,
 } from '../constants/plotMap.js';
 import { detectContactDetails } from './contactGuard.js';
 
@@ -52,27 +55,49 @@ export function validateGeoJsonPolygon(boundary) {
 
 export function validateLayoutRequest(input = {}) {
   const errors = {};
+  const isDraft = Boolean(input.asDraft || input.isPrivateDraft);
   const title = String(input.title || '').trim();
   const description = String(input.description || '').trim();
   const city = String(input.city || '').trim();
   const locality = String(input.locality || '').trim();
   const exactAddress = String(input.exactAddress || '').trim();
+  const developerName = String(input.developerName || '').trim();
 
-  if (title.length < 4 || title.length > 140) {
+  if (title.length < 3 || title.length > 140) {
+    errors.title = 'Project / layout title must be 3 to 140 characters';
+  } else if (!isDraft && title.length < 4) {
     errors.title = 'Project / layout title must be 4 to 140 characters';
   } else if (detectContactDetails(title)) {
     errors.title = 'Phone numbers, emails, and links are not allowed in the title';
   }
 
-  if (description.length < 20 || description.length > 4000) {
+  if (isDraft) {
+    if (description && description.length > 4000) {
+      errors.description = 'Description must be 4000 characters or fewer';
+    } else if (description && detectContactDetails(description)) {
+      errors.description = 'Phone numbers, emails, and links are not allowed in the description';
+    }
+  } else if (description.length < 20 || description.length > 4000) {
     errors.description = 'Description must be 20 to 4000 characters';
   } else if (detectContactDetails(description)) {
     errors.description = 'Phone numbers, emails, and links are not allowed in the description';
   }
 
+  if (developerName) {
+    if (developerName.length > 140) {
+      errors.developerName = 'Developer name must be 140 characters or fewer';
+    } else if (detectContactDetails(developerName)) {
+      errors.developerName = 'Phone numbers, emails, and links are not allowed in developer name';
+    }
+  }
+
   if (city.length < 2 || city.length > 80) errors.city = 'City is required';
   if (locality.length < 2 || locality.length > 120) errors.locality = 'Locality / area is required';
-  if (exactAddress.length < 8 || exactAddress.length > 300) {
+  if (isDraft) {
+    if (exactAddress.length > 300) {
+      errors.exactAddress = 'Exact site address must be 300 characters or fewer';
+    }
+  } else if (exactAddress.length < 8 || exactAddress.length > 300) {
     errors.exactAddress = 'Exact site address is required (kept private until paid unlock)';
   }
 
@@ -93,12 +118,31 @@ export function validateLayoutRequest(input = {}) {
     }
   }
 
-  const est = Number(input.estimatedPlots);
+  const est = Number(input.estimatedPlots ?? (isDraft ? 10 : NaN));
   if (!Number.isInteger(est) || est < 1 || est > MAX_PLOTS_PER_LAYOUT) {
     errors.estimatedPlots = `Estimated plots must be an integer between 1 and ${MAX_PLOTS_PER_LAYOUT}`;
   }
 
-  if (input.consentAccepted !== true) {
+  if (input.projectBoundary !== undefined && input.projectBoundary !== null) {
+    const boundaryErr = validateGeoJsonPolygon(input.projectBoundary);
+    if (boundaryErr) errors.projectBoundary = boundaryErr;
+  }
+
+  if (input.amenities !== undefined) {
+    if (!Array.isArray(input.amenities) || input.amenities.length > 30) {
+      errors.amenities = 'Amenities must be an array of at most 30 items';
+    } else {
+      for (const item of input.amenities) {
+        const text = String(item || '').trim();
+        if (text.length > 80 || detectContactDetails(text)) {
+          errors.amenities = 'Each amenity must be 80 characters or fewer with no contact details';
+          break;
+        }
+      }
+    }
+  }
+
+  if (!isDraft && input.consentAccepted !== true) {
     errors.consentAccepted =
       'You must consent to sharing contacts & exact site map with buyers after paid layout unlock';
   }
@@ -128,10 +172,18 @@ export function validatePlotInput(input = {}, { partial = false } = {}) {
     }
   }
 
-  if (!partial || input.sizeSqFt !== undefined) {
-    const size = Number(input.sizeSqFt);
-    if (!Number.isFinite(size) || size <= 0) {
-      errors.sizeSqFt = 'Plot size (sq ft) must be greater than 0';
+  if (input.areaUnit !== undefined && !ALL_PLOT_AREA_UNITS.includes(input.areaUnit)) {
+    errors.areaUnit = `Area unit must be one of: ${ALL_PLOT_AREA_UNITS.join(', ')}`;
+  }
+
+  const hasAreaValue = input.areaValue !== undefined && input.areaValue !== null && input.areaValue !== '';
+  if (!partial || input.sizeSqFt !== undefined || hasAreaValue) {
+    const unit = input.areaUnit || PLOT_AREA_UNITS.SQ_FT;
+    const computedSqFt = hasAreaValue
+      ? convertPlotAreaToSqFt(input.areaValue, unit)
+      : Number(input.sizeSqFt);
+    if (!Number.isFinite(computedSqFt) || computedSqFt <= 0) {
+      errors.sizeSqFt = 'Plot size must be greater than 0';
     }
   }
 
@@ -139,6 +191,10 @@ export function validatePlotInput(input = {}, { partial = false } = {}) {
     if (!FACING_DIRECTIONS.includes(input.facing)) {
       errors.facing = `Facing must be one of: ${FACING_DIRECTIONS.join(', ')}`;
     }
+  }
+
+  if (input.dimensions !== undefined && String(input.dimensions).trim().length > 60) {
+    errors.dimensions = 'Dimensions must be 60 characters or fewer';
   }
 
   if (!partial || input.price !== undefined) {

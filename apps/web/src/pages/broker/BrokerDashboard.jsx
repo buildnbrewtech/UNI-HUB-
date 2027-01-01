@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ALL_PROPERTY_STATUSES,
   PAYMENT_PURPOSES,
@@ -7,13 +7,15 @@ import {
   PLAN_TIERS,
   PROPERTY_STATUS,
   PROPERTY_TYPES,
+  VERIFICATION_STATUS,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
-import { leadsApi } from '../../lib/coreApi.js';
+import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
 import Button from '../../components/Button.jsx';
 import CrmWorkspacePanel from '../../components/CrmWorkspacePanel.jsx';
 import EmptyState from '../../components/EmptyState.jsx';
 import ErrorMessage from '../../components/ErrorMessage.jsx';
+import FirstTimeWalkthrough from '../../components/FirstTimeWalkthrough.jsx';
 import {
   IconChart,
   IconCreditCard,
@@ -41,7 +43,9 @@ function greetingForHour() {
 
 export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/dashboard/broker' }) {
   const { user } = useAuth();
-  const [section, setSection] = useState('listings');
+  const navigate = useNavigate();
+  const { section: routeSection } = useParams();
+  const section = routeSection || 'overview';
   const [statusFilter, setStatusFilter] = useState('');
   const [typeFilter, setTypeFilter] = useState('');
   const [queryText, setQueryText] = useState('');
@@ -50,6 +54,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
   const [usage, setUsage] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [analyticsErr, setAnalyticsErr] = useState(null);
+  const [notifs, setNotifs] = useState({ items: [], unreadCount: 0 });
   const [replyText, setReplyText] = useState({});
   const [copiedSlug, setCopiedSlug] = useState('');
   const [error, setError] = useState(null);
@@ -85,6 +90,17 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
     setAnalyticsErr(null);
     propertyApi.sellerAnalytics().then(setAnalytics).catch(setAnalyticsErr);
   }, [section]);
+
+  useEffect(() => {
+    if (section !== 'notifications') return;
+    notificationsApi.list().then(setNotifs).catch(setError);
+  }, [section]);
+
+  const markAllNotifsRead = async () => {
+    await notificationsApi.markAllRead();
+    const fresh = await notificationsApi.list();
+    setNotifs(fresh);
+  };
 
   const runListingAction = async (id, fn) => {
     setBusyId(id);
@@ -151,304 +167,377 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
     analytics?.totals?.totalUnlocks ??
     (leads ? leads.filter((l) => l.contactUnlocked).length : 0);
 
-  const firstName = (user.name || roleTitle).split(' ')[0];
+  const isLandlord = roleTitle === 'Owner' && user?.preferences?.owner?.providerMode === 'rent';
+  const effectiveRoleTitle = isLandlord ? 'Rental Provider' : roleTitle;
+  const firstName = (user.name || effectiveRoleTitle).split(' ')[0];
+  const kycStatus = user?.identityVerification?.status || VERIFICATION_STATUS.NONE;
+  const rentedCnt = statusCounts.rented || 0;
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',
   });
 
+  const SECTION_META = {
+    overview: {
+      title: `${greetingForHour()}, ${firstName}!`,
+      sub: `Here's your ${effectiveRoleTitle.toLowerCase()} overview · 15-day verified listing cycle.`,
+    },
+    properties: {
+      title: isLandlord ? 'My Rentals' : 'My Properties',
+      sub: 'Manage your listings, submit for admin approval, or update availability.',
+    },
+    enquiries: {
+      title: isLandlord ? 'Tenant Enquiries' : 'Buyer Enquiries',
+      sub: 'Respond to enquiries and manage site visit requests.',
+    },
+    analytics: {
+      title: 'Listing Analytics',
+      sub: 'Track views, shortlists, enquiries, and contact unlocks.',
+    },
+    plans: {
+      title: 'Choose Plan',
+      sub: 'Compare Free and Premium entitlements and manage your subscription.',
+    },
+    payments: {
+      title: 'Payments & Receipts',
+      sub: 'View your subscription transactions and downloadable receipts.',
+    },
+    'plot-map': {
+      title: 'Plot Map & Layouts',
+      sub: 'Submit and manage interactive plot layouts.',
+    },
+    crm: {
+      title: 'CRM Workspace',
+      sub: 'Manage leads, customer profiles, follow-up reminders, and site visits.',
+    },
+    notifications: {
+      title: 'Notifications',
+      sub: 'Verification updates, listing approvals, and new enquiry alerts.',
+    },
+  };
+  const pageMeta = SECTION_META[section] || SECTION_META.overview;
+
   return (
     <div className="stack">
-      {/* Greeting & Quick Action Header (Reference Panel 9) */}
-      <div className="page-header">
-        <div>
-          <h1>
-            {greetingForHour()}, {firstName}!
-          </h1>
-          <p className="text-muted" style={{ margin: 0 }}>
-            Here&apos;s what&apos;s happening in your {roleTitle.toLowerCase()} workspace today ·
-            15-day verified listing cycle.
-          </p>
-        </div>
-        <div className="row-actions">
-          <span className="date-chip">Today · {todayLabel}</span>
-          <Link to={`${basePath}/properties/new`} className="btn">
-            <IconPlus size={16} />
-            Add Property
-          </Link>
-        </div>
-      </div>
-
-      {/* 4 KPI Metric Cards (Reference Panel 9) */}
-      <div className="kpi-grid">
-        <div className="kpi-card">
-          <span className="kpi-icon tint-slate">
-            <IconHome size={20} />
-          </span>
-          <div className="kpi-meta">
-            <small>Active Slots Used</small>
-            <div className="kpi-value-row">
-              <strong>
-                {activeCount} / {maxActive}
-              </strong>
-              <span className="kpi-sub">{isPremium ? 'Sponsored' : 'Free Plan'}</span>
-            </div>
+      {section !== 'crm' && (
+        <div className="page-header">
+          <div>
+            <h1>{pageMeta.title}</h1>
+            <p className="text-muted" style={{ margin: 0 }}>
+              {pageMeta.sub}
+            </p>
           </div>
-        </div>
-
-        <div className="kpi-card">
-          <span className="kpi-icon tint-bronze">
-            <IconShield size={20} />
-          </span>
-          <div className="kpi-meta">
-            <small>Live Verified Listings</small>
-            <div className="kpi-value-row">
-              <strong>{liveCnt}</strong>
-              <span className="kpi-sub">{pendingCnt} in review/hold</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="kpi-card">
-          <span className="kpi-icon tint-olive">
-            <IconUsers size={20} />
-          </span>
-          <div className="kpi-meta">
-            <small>Buyer Enquiries &amp; Visits</small>
-            <div className="kpi-value-row">
-              <strong>{leads?.length ?? 0}</strong>
-              <span className="kpi-sub">Spam-protected</span>
-            </div>
-          </div>
-        </div>
-
-        <div className="kpi-card">
-          <span className="kpi-icon tint-sand">
-            <IconCreditCard size={20} />
-          </span>
-          <div className="kpi-meta">
-            <small>Paid Contact Unlocks</small>
-            <div className="kpi-value-row">
-              <strong>{unlockedLeadCount}</strong>
-              <span className="kpi-sub">
-                {isPremium && analytics ? `${analytics.totals.totalViews} views` : 'Mutual reveal'}
-              </span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Plan Quota Meter + Portfolio Charts Row */}
-      {usage && (
-        <div className="charts-grid">
-          <div className="card stack-tight">
-            <div className="row-between">
-              <div>
-                <h3 style={{ marginBottom: '0.1rem' }}>Plan Quota &amp; Listing Activity</h3>
-                <small className="text-muted">
-                  Active = pending + live + on hold ({activeCount} of {maxActive} used)
-                </small>
-              </div>
-              <span className={`badge ${isPremium ? 'badge-sponsored' : 'badge-draft'}`}>
-                {usage.plan.name} Plan
-              </span>
-            </div>
-
-            <div
-              className="usage-meter"
-              role="progressbar"
-              aria-valuenow={activeCount}
-              aria-valuemax={maxActive}
-            >
-              <div
-                className={`usage-meter-fill ${activeCount >= maxActive ? 'usage-full' : ''}`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-
-            {isPremium && usage.subscription?.expiresAt && (
-              <small className="text-muted">
-                Premium valid until{' '}
-                <strong>{new Date(usage.subscription.expiresAt).toLocaleDateString()}</strong> ·
-                &ldquo;Sponsored&rdquo; priority active on all live listings.
-              </small>
-            )}
-
-            {usage.subscription?.isExpired && (
-              <div className="alert alert-info">
-                Premium expired on{' '}
-                {new Date(usage.subscription.expiresAt).toLocaleDateString()}. Existing listings
-                stay active, Sponsored priority is removed, and new active listings are blocked
-                while over {maxActive}.
-              </div>
-            )}
-
-            {/* Mini Bar Chart across Seller's Top Listings */}
-            {items && items.length > 0 && (
-              <div className="bar-chart-stage" aria-label="Listing activity overview">
-                {items.slice(0, 6).map((p, idx) => {
-                  const statRow = analytics?.listings?.find((a) => a.id === p.id);
-                  const vHeight = Math.min(108, Math.max(18, ((statRow?.views ?? (idx + 1) * 3)) * 12));
-                  const eHeight = Math.min(
-                    96,
-                    Math.max(12, ((statRow?.enquiries ?? (p.status === 'live' ? 2 : 1))) * 22),
-                  );
-                  return (
-                    <div key={p.id} className="bar-group">
-                      <div className="bar-pair">
-                        <span
-                          className="bar-stick views"
-                          style={{ height: `${vHeight}px` }}
-                          title="Relative visibility"
-                        />
-                        <span
-                          className="bar-stick leads"
-                          style={{ height: `${eHeight}px` }}
-                          title="Enquiries & unlocks"
-                        />
-                      </div>
-                      <span className="bar-label">{p.locality || p.city || `#${idx + 1}`}</span>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Portfolio by Status Donut Card (Reference Panel 9) */}
-          <div className="card stack-tight">
-            <h3>Inventory by Status</h3>
-            <div className="donut-wrap">
-              <svg width="124" height="124" viewBox="0 0 42 42" aria-hidden="true">
-                <circle cx="21" cy="21" r="15.915" fill="transparent" stroke="#EFECE2" strokeWidth="5.5" />
-                <circle
-                  cx="21"
-                  cy="21"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="#53644D"
-                  strokeWidth="5.5"
-                  strokeDasharray={`${(liveCnt / totalPortfolio) * 100} ${100 - (liveCnt / totalPortfolio) * 100}`}
-                  strokeDashoffset="25"
-                />
-                <circle
-                  cx="21"
-                  cy="21"
-                  r="15.915"
-                  fill="transparent"
-                  stroke="#A96F24"
-                  strokeWidth="5.5"
-                  strokeDasharray={`${(pendingCnt / totalPortfolio) * 100} ${100 - (pendingCnt / totalPortfolio) * 100}`}
-                  strokeDashoffset={`${25 - (liveCnt / totalPortfolio) * 100}`}
-                />
-                <text
-                  x="21"
-                  y="20.5"
-                  textAnchor="middle"
-                  fontSize="7.2"
-                  fontWeight="800"
-                  fill="#1D1D1B"
-                >
-                  {items?.length ?? 0}
-                </text>
-                <text x="21" y="25.5" textAnchor="middle" fontSize="3.3" fill="#535351">
-                  Total items
-                </text>
-              </svg>
-
-              <div className="donut-legend">
-                <div className="donut-legend-row">
-                  <span>
-                    <span className="legend-swatch" style={{ background: '#53644D' }} />
-                    Live Verified
-                  </span>
-                  <strong>{liveCnt}</strong>
-                </div>
-                <div className="donut-legend-row">
-                  <span>
-                    <span className="legend-swatch" style={{ background: '#A96F24' }} />
-                    Pending / Hold
-                  </span>
-                  <strong>{pendingCnt}</strong>
-                </div>
-                <div className="donut-legend-row">
-                  <span>
-                    <span className="legend-swatch" style={{ background: '#C9BFA9' }} />
-                    Drafts
-                  </span>
-                  <strong>{draftCnt}</strong>
-                </div>
-                <div className="donut-legend-row">
-                  <span>
-                    <span className="legend-swatch" style={{ background: '#1D1D1B' }} />
-                    Sold / Rented
-                  </span>
-                  <strong>{closedCnt}</strong>
-                </div>
-              </div>
-            </div>
+          <div className="row-actions">
+            <span className="date-chip">Today · {todayLabel}</span>
+            <Link to={`${basePath}/properties/new`} className="btn">
+              <IconPlus size={16} />
+              {isLandlord ? 'Add Rental Property' : 'Add Property'}
+            </Link>
           </div>
         </div>
       )}
 
-      {/* Underlined Workspace Section Tabs */}
-      <div className="tab-bar" role="tablist" aria-label="Seller workspace sections">
-        <button
-          type="button"
-          className={`tab-btn ${section === 'listings' ? 'active' : ''}`}
-          onClick={() => setSection('listings')}
-        >
-          Properties ({items?.length ?? 0})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'enquiries' ? 'active' : ''}`}
-          onClick={() => setSection('enquiries')}
-        >
-          Enquiries ({leads?.length ?? 0})
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'analytics' ? 'active' : ''}`}
-          onClick={() => setSection('analytics')}
-        >
-          Analytics {!isPremium && '🔒'}
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'plan' ? 'active' : ''}`}
-          onClick={() => setSection('plan')}
-        >
-          Choose Plan
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'payments' ? 'active' : ''}`}
-          onClick={() => setSection('payments')}
-        >
-          Payments &amp; Receipts
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'plotmap' ? 'active' : ''}`}
-          onClick={() => setSection('plotmap')}
-        >
-          Plot Map
-        </button>
-        <button
-          type="button"
-          className={`tab-btn ${section === 'crm' ? 'active' : ''}`}
-          onClick={() => setSection('crm')}
-        >
-          CRM
-        </button>
-      </div>
-
       <ErrorMessage error={error} />
 
-      {/* 1. PROPERTIES TABLE PANEL (Reference Panel 10) */}
-      {section === 'listings' && (
+      {section === 'overview' && (
+        <div className="stack">
+          <FirstTimeWalkthrough
+            userId={user?.id}
+            title={`Welcome to your ${effectiveRoleTitle} Dashboard`}
+            steps={[
+              {
+                label: 'Complete Profile',
+                description: 'Keep your city, operating areas, and contact hours up to date.',
+                done: Boolean(user?.preferences?.completedAt),
+                to: '/dashboard/profile?tab=preferences',
+                cta: 'Open Profile',
+              },
+              {
+                label: 'Complete KYC Verification',
+                description: 'Upload your Government Photo ID for faster listing approvals.',
+                done: kycStatus === VERIFICATION_STATUS.VERIFIED || kycStatus === VERIFICATION_STATUS.PENDING,
+                to: '/dashboard/profile?tab=kyc',
+                cta: 'Upload ID',
+              },
+              {
+                label: isLandlord ? 'Add Your First Rental' : 'Add Your First Property',
+                description: 'Publish a verified listing or submit a plot mapping request.',
+                done: (items?.length ?? 0) > 0,
+                to: `${basePath}/properties/new`,
+                cta: 'Add Property',
+              },
+            ]}
+          />
+          {kycStatus === VERIFICATION_STATUS.NONE && (
+            <div className="alert alert-info row-between">
+              <span>
+                <strong>Identity KYC not submitted:</strong> Upload your Government Photo ID to
+                build trust and speed up listing approvals.
+              </span>
+              <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
+                Complete KYC
+              </Link>
+            </div>
+          )}
+          {kycStatus === VERIFICATION_STATUS.PENDING && (
+            <div className="alert alert-info row-between">
+              <span>
+                <strong>Identity KYC Pending Review:</strong> Your verification document is under
+                admin review.
+              </span>
+              <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
+                View Status
+              </Link>
+            </div>
+          )}
+          {kycStatus === VERIFICATION_STATUS.REJECTED && (
+            <div className="alert alert-error row-between">
+              <span>
+                <strong>Identity KYC Rejected:</strong>{' '}
+                {user?.identityVerification?.note || 'Please upload a clear Government Photo ID.'}
+              </span>
+              <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm">
+                Resubmit KYC
+              </Link>
+            </div>
+          )}
+
+          {/* Role-Specific Overview Summary Cards */}
+          <div className="kpi-grid">
+            {isLandlord ? (
+              <>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-slate"><IconHome size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Total Rental Listings</small>
+                    <div className="kpi-value-row">
+                      <strong>{items?.length ?? 0}</strong>
+                      <span className="kpi-sub">{activeCount}/{maxActive} slots</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-olive"><IconShield size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Available Properties</small>
+                    <div className="kpi-value-row">
+                      <strong>{liveCnt}</strong>
+                      <span className="kpi-sub">Live for rent</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-bronze"><IconHome size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Rented Properties</small>
+                    <div className="kpi-value-row">
+                      <strong>{rentedCnt}</strong>
+                      <span className="kpi-sub">{pendingCnt} pending</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-sand"><IconUsers size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Tenant Enquiries</small>
+                    <div className="kpi-value-row">
+                      <strong>{leads?.length ?? 0}</strong>
+                      <span className="kpi-sub">{unlockedLeadCount} unlocked</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : roleTitle === 'Owner' ? (
+              <>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-slate"><IconHome size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Total Properties</small>
+                    <div className="kpi-value-row">
+                      <strong>{items?.length ?? 0}</strong>
+                      <span className="kpi-sub">{draftCnt} drafts</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-olive"><IconShield size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Active Listings</small>
+                    <div className="kpi-value-row">
+                      <strong>{liveCnt}</strong>
+                      <span className="kpi-sub">{activeCount}/{maxActive} slots</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-bronze"><IconHome size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Pending Approvals</small>
+                    <div className="kpi-value-row">
+                      <strong>{pendingCnt}</strong>
+                      <span className="kpi-sub">In review / hold</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-sand"><IconUsers size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Buyer Enquiries</small>
+                    <div className="kpi-value-row">
+                      <strong>{leads?.length ?? 0}</strong>
+                      <span className="kpi-sub">{unlockedLeadCount} unlocked</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-slate"><IconHome size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Active Listings</small>
+                    <div className="kpi-value-row">
+                      <strong>{liveCnt}</strong>
+                      <span className="kpi-sub">{activeCount}/{maxActive} slots</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-bronze"><IconShield size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Pending Approvals</small>
+                    <div className="kpi-value-row">
+                      <strong>{pendingCnt}</strong>
+                      <span className="kpi-sub">In review / hold</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-olive"><IconUsers size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Buyer Enquiries</small>
+                    <div className="kpi-value-row">
+                      <strong>{leads?.length ?? 0}</strong>
+                      <span className="kpi-sub">Spam-protected</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="kpi-card">
+                  <span className="kpi-icon tint-sand"><IconCreditCard size={20} /></span>
+                  <div className="kpi-meta">
+                    <small>Paid Contact Unlocks</small>
+                    <div className="kpi-value-row">
+                      <strong>{unlockedLeadCount}</strong>
+                      <span className="kpi-sub">Mutual reveal</span>
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+
+          {/* Below Cards: Recent Enquiries + Recent Property Activity */}
+          <div className="charts-grid">
+            <div className="card stack-tight">
+              <div className="row-between">
+                <h3 style={{ margin: 0 }}>Recent Enquiries</h3>
+                <Link to={`${basePath}/enquiries`} className="btn btn-sm btn-outline">
+                  View all
+                </Link>
+              </div>
+              {!leads ? (
+                <Loader cards={1} />
+              ) : leads.length === 0 ? (
+                <p className="text-muted" style={{ margin: 0 }}>No enquiries received yet.</p>
+              ) : (
+                leads.slice(0, 4).map((l) => (
+                  <div key={l.id} className="card-subtle row-between">
+                    <div>
+                      <strong>{l.property?.title || l.layout?.title || 'Listing'}</strong>
+                      <div className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                        {l.message?.slice(0, 72)}
+                      </div>
+                    </div>
+                    <span className={`badge ${l.contactUnlocked ? 'badge-approved' : 'badge-pending'}`}>
+                      {l.contactUnlocked ? 'Unlocked' : 'Protected'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="card stack-tight">
+              <div className="row-between">
+                <h3 style={{ margin: 0 }}>Recent Property Activity</h3>
+                <Link to={`${basePath}/properties`} className="btn btn-sm btn-outline">
+                  View all
+                </Link>
+              </div>
+              {!items ? (
+                <Loader cards={1} />
+              ) : items.length === 0 ? (
+                <p className="text-muted" style={{ margin: 0 }}>No properties added yet.</p>
+              ) : (
+                items.slice(0, 4).map((p) => (
+                  <div key={p.id} className="card-subtle row-between">
+                    <div>
+                      <strong>{p.title}</strong>
+                      <div className="text-muted" style={{ fontSize: 'var(--text-xs)' }}>
+                        {p.locality}, {p.city} · {formatPrice(p.price, p.listingType)}
+                      </div>
+                    </div>
+                    <StatusBadge status={p.status} />
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* Plan Usage */}
+          {usage && (
+            <div className="card stack-tight">
+              <div className="row-between">
+                <div>
+                  <h3 style={{ marginBottom: '0.1rem' }}>Plan Usage</h3>
+                  <small className="text-muted">
+                    Active = pending + live + on hold ({activeCount} of {maxActive} slots used)
+                  </small>
+                </div>
+                <div className="row-actions">
+                  <span className={`badge ${isPremium ? 'badge-sponsored' : 'badge-draft'}`}>
+                    {usage.plan.name} Plan
+                  </span>
+                  <Link to={`${basePath}/plans`} className="btn btn-sm btn-outline">
+                    Manage Plan
+                  </Link>
+                </div>
+              </div>
+              <div
+                className="usage-meter"
+                role="progressbar"
+                aria-valuenow={activeCount}
+                aria-valuemax={maxActive}
+              >
+                <div
+                  className={`usage-meter-fill ${activeCount >= maxActive ? 'usage-full' : ''}`}
+                  style={{ width: `${pct}%` }}
+                />
+              </div>
+              {isPremium && usage.subscription?.expiresAt && (
+                <small className="text-muted">
+                  Premium valid until{' '}
+                  <strong>{new Date(usage.subscription.expiresAt).toLocaleDateString()}</strong> ·
+                  &ldquo;Sponsored&rdquo; priority active on all live listings.
+                </small>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 1. PROPERTIES TABLE PANEL */}
+      {section === 'properties' && (
         <div className="table-panel">
           <div className="table-toolbar">
             <div className="table-toolbar-filters">
@@ -791,7 +880,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
       )}
 
       {/* 3. CHOOSE PLAN & RAZORPAY CHECKOUT (Reference Panels 3 & 6) */}
-      {section === 'plan' && (
+      {section === 'plans' && (
         <div className="stack">
           <div style={{ textAlign: 'center', maxWidth: '540px', margin: '0 auto' }}>
             <h2>Choose Your Seller Plan</h2>
@@ -910,7 +999,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
               title="Seller Analytics is a Premium feature"
               description={`Upgrade to Premium (₹${PLANS.premium.priceInr} for ${PLANS.premium.durationDays} days) to track per-listing views, shortlists, enquiries, site visits, and paid unlocks.`}
               action={
-                <Button type="button" onClick={() => setSection('plan')}>
+                <Button type="button" onClick={() => navigate(`${basePath}/plans`)}>
                   Choose Premium Plan
                 </Button>
               }
@@ -1017,7 +1106,7 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
       )}
 
       {/* 5. PLOT MAP */}
-      {section === 'plotmap' && (
+      {section === 'plot-map' && (
         <SellerLayoutSection
           isPremium={isPremium}
           layoutUsedAt={usage?.features?.layoutUsedAt}
@@ -1029,12 +1118,45 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
       {section === 'crm' && (
         <CrmWorkspacePanel
           isPremium={isPremium}
-          onUpgradeClick={() => setSection('plan')}
+          onUpgradeClick={() => navigate(`${basePath}/plans`)}
         />
       )}
 
       {/* 7. PAYMENTS */}
       {section === 'payments' && <PaymentHistoryPanel />}
+
+      {/* 8. NOTIFICATIONS */}
+      {section === 'notifications' && (
+        <div className="stack">
+          <div className="row-between">
+            <h2 style={{ margin: 0 }}>Notifications ({notifs.unreadCount} unread)</h2>
+            {notifs.unreadCount > 0 && (
+              <Button variant="outline" size="sm" onClick={markAllNotifsRead}>
+                Mark all read
+              </Button>
+            )}
+          </div>
+          {notifs.items.length === 0 ? (
+            <EmptyState title="No notifications yet" />
+          ) : (
+            notifs.items.map((n) => (
+              <div
+                key={n.id}
+                className="card stack-tight"
+                style={{
+                  borderLeft: n.readAt ? '1px solid var(--border)' : '4px solid var(--primary)',
+                }}
+              >
+                <div className="row-between">
+                  <strong>{n.title}</strong>
+                  <small className="text-muted">{new Date(n.createdAt).toLocaleString()}</small>
+                </div>
+                <p style={{ margin: 0 }}>{n.body}</p>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 }

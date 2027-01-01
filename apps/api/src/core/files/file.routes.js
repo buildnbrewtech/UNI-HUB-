@@ -2,7 +2,7 @@ import { Router } from 'express';
 import multer from 'multer';
 import { ROLES } from '@uniihub/shared';
 import { optionalAuth, requireAuth } from '../../middleware/auth.js';
-import { requireRole } from '../../middleware/roles.js';
+import { requireAdminScope } from '../../middleware/roles.js';
 import { asyncHandler } from '../../utils/asyncHandler.js';
 import { filesController } from './file.controller.js';
 import { MAX_UPLOAD_BYTES } from './magicBytes.js';
@@ -35,6 +35,9 @@ filesRouter.get('/private/:id/download', requireAuth, asyncHandler(filesControll
 filesRouter.patch(
   '/:id/moderation',
   requireAuth,
-  requireRole(ROLES.ADMIN),
+  requireAdminScope('operations'),
   asyncHandler(filesController.moderateAsset),
 );
+
+// Uploader or admin file deletion
+filesRouter.delete('/:id', requireAuth, asyncHandler(filesController.deleteFile));

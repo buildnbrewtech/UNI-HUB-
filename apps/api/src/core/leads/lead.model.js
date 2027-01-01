@@ -31,8 +31,10 @@ const leadSchema = new mongoose.Schema(
     layout: { type: mongoose.Schema.Types.ObjectId, ref: 'PlotLayout', default: null, index: true },
     plot: { type: mongoose.Schema.Types.ObjectId, ref: 'Plot', default: null },
     plotNumber: { type: String, trim: true, default: '' },
-    buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    buyer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
     seller: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    leadSource: { type: String, trim: true, maxlength: 40, default: 'platform_enquiry' },
+    budget: { type: Number, default: null },
     customer: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'CrmCustomer',

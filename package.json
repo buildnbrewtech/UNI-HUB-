@@ -14,7 +14,9 @@
     "start:api": "npm run start -w @uniihub/api",
     "build": "npm run build -w @uniihub/web",
     "test": "npm run test -w @uniihub/api",
-    "seed:admin": "npm run seed:admin -w @uniihub/api"
+    "seed:admin": "npm run seed:admin -w @uniihub/api",
+    "seed:demo": "npm run seed:demo -w @uniihub/api",
+    "seed:demo:clear": "npm run seed:demo:clear -w @uniihub/api"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

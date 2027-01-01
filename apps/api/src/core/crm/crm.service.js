@@ -1,10 +1,12 @@
 import {
+  CRM_LEAD_STAGES,
   CRM_REMINDER_STATUSES,
   PLANS,
   PLAN_TIERS,
   ROLES,
   UNLOCK_TARGET_TYPES,
   isPremiumPlanActive,
+  isValidEmail,
   normalizePhone,
   validateCrmCustomer,
   validateCrmLeadUpdate,
@@ -12,6 +14,7 @@ import {
   validateCrmVisitSchedule,
 } from '@uniihub/shared';
 import { env } from '../../config/env.js';
+import { Property } from '../../modules/property/property.model.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { Lead, leadsService } from '../leads/index.js';
 import { notificationService } from '../notifications/notification.service.js';
@@ -20,25 +23,30 @@ import { plansService } from '../plans/plan.service.js';
 import { User } from '../users/user.model.js';
 import { CrmSettings } from './crmSettings.model.js';
 import { CrmCustomer } from './customer.model.js';
+import { CrmPaymentReminder, PAYMENT_REMINDER_STATUSES } from './paymentReminder.model.js';
 import { CrmReminder } from './reminder.model.js';
 
 const PROP_FIELDS = 'title city locality price listingType type status sellerConsent isHiddenByConsent';
 const LAYOUT_FIELDS = 'title city locality status sellerConsent isHiddenByConsent';
 
-function getSellerCrmLimits(user) {
-  const isPrem = isPremiumPlanActive(user?.plan);
-  if (isPrem) {
-    return {
-      tier: PLAN_TIERS.PREMIUM,
-      ...PLANS[PLAN_TIERS.PREMIUM].crm,
-    };
-  }
+async function getSellerCrmLimits(user) {
+  const effectivePlan = await plansService.resolveDynamicEffectivePlan(user);
+  const tier =
+    effectivePlan.id || (isPremiumPlanActive(user?.plan) ? PLAN_TIERS.PREMIUM : PLAN_TIERS.FREE);
+  const fallbackCrm =
+    tier === PLAN_TIERS.FREE
+      ? {
+          ...PLANS[PLAN_TIERS.FREE].crm,
+          maxMonthlyLeads: env.crmFreeLimits.maxMonthlyLeads,
+          maxCustomers: env.crmFreeLimits.maxCustomers,
+          maxActiveReminders: env.crmFreeLimits.maxActiveReminders,
+        }
+      : PLANS[PLAN_TIERS.PREMIUM].crm;
+
   return {
-    tier: PLAN_TIERS.FREE,
-    ...PLANS[PLAN_TIERS.FREE].crm,
-    maxMonthlyLeads: env.crmFreeLimits.maxMonthlyLeads,
-    maxCustomers: env.crmFreeLimits.maxCustomers,
-    maxActiveReminders: env.crmFreeLimits.maxActiveReminders,
+    tier,
+    ...fallbackCrm,
+    ...(effectivePlan.crm || {}),
   };
 }
 
@@ -98,12 +106,36 @@ function isLeadUnlocked(lead, propMap, layoutMap) {
 function serializeCrmLead(lead, unlocked) {
   const buyerDoc = lead.buyer && lead.buyer._id ? lead.buyer : null;
   const buyerId = String(buyerDoc?._id ?? lead.buyer ?? '');
+  const custDoc = lead.customer && lead.customer._id ? lead.customer : null;
+  const isManualLead = !buyerId && custDoc?.source === 'manual';
+  const effectiveUnlocked = Boolean(unlocked || isManualLead);
   const assignedDoc = lead.assignedTo && lead.assignedTo._id ? lead.assignedTo : null;
-  const comm = unlocked && buyerDoc?.phone ? buildCommLinks(buyerDoc.phone) : { callUrl: null, whatsappUrl: null };
+
+  const contactPhone = isManualLead
+    ? custDoc?.phone
+    : unlocked
+      ? buyerDoc?.phone
+      : '';
+  const contactName = isManualLead
+    ? custDoc?.name
+    : unlocked
+      ? buyerDoc?.name
+      : '';
+  const contactEmail = isManualLead
+    ? custDoc?.email
+    : unlocked
+      ? buyerDoc?.email
+      : '';
+  const comm =
+    effectiveUnlocked && contactPhone
+      ? buildCommLinks(contactPhone)
+      : { callUrl: null, whatsappUrl: null };
 
   return {
     id: lead.id,
     kind: lead.kind,
+    leadSource: lead.leadSource || 'platform_enquiry',
+    budget: lead.budget ?? custDoc?.budgetMax ?? null,
     stage: lead.stage,
     customStage: lead.customStage || '',
     message: lead.message,
@@ -113,18 +145,20 @@ function serializeCrmLead(lead, unlocked) {
     visitStatus: lead.visitStatus,
     sellerReply: lead.sellerReply,
     repliedAt: lead.repliedAt,
-    customerId: lead.customer ? String(lead.customer) : null,
+    customerId: custDoc ? String(custDoc._id) : lead.customer ? String(lead.customer) : null,
     assignedTo: assignedDoc
       ? { id: assignedDoc.id, name: assignedDoc.name, email: assignedDoc.email }
       : null,
-    buyerAlias: `Enquirer #${buyerId.slice(-6).toUpperCase()}`,
-    contactUnlocked: unlocked,
-    ...(unlocked && buyerDoc
+    buyerAlias: isManualLead
+      ? custDoc.name
+      : `Enquirer #${buyerId.slice(-6).toUpperCase()}`,
+    contactUnlocked: effectiveUnlocked,
+    ...(effectiveUnlocked && contactName
       ? {
           buyerContact: {
-            name: buyerDoc.name,
-            phone: buyerDoc.phone,
-            email: buyerDoc.email,
+            name: contactName,
+            phone: contactPhone,
+            email: contactEmail,
             ...comm,
           },
         }
@@ -232,17 +266,26 @@ async function syncCustomerForLead(leadDoc) {
 
 export const crmService = {
   async getOverview(seller) {
-    const limits = getSellerCrmLimits(seller);
+    const limits = await getSellerCrmLimits(seller);
     const startOfMonth = monthStartDate();
 
-    const [monthlyLeadsCount, totalLeadsCount, customersCount, pendingReminders, settings] =
+    const [monthlyLeadsCount, totalLeadsCount, customersCount, pendingReminders, settings, stageAgg] =
       await Promise.all([
         Lead.countDocuments({ seller: seller.id, createdAt: { $gte: startOfMonth } }),
         Lead.countDocuments({ seller: seller.id }),
         CrmCustomer.countDocuments({ seller: seller.id }),
         CrmReminder.find({ seller: seller.id, status: CRM_REMINDER_STATUSES.PENDING }),
         CrmSettings.findOne({ seller: seller.id }),
+        Lead.aggregate([
+          { $match: { $or: [{ seller: seller._id }, { assignedTo: seller._id }] } },
+          { $group: { _id: '$stage', count: { $sum: 1 } } },
+        ]),
       ]);
+
+    const stageCounts = {};
+    for (const row of stageAgg) {
+      if (row._id) stageCounts[row._id] = row.count;
+    }
 
     const nowMs = Date.now();
     const overdueCount = pendingReminders.filter((r) => new Date(r.dueAt).getTime() < nowMs).length;
@@ -250,6 +293,7 @@ export const crmService = {
     return {
       tier: limits.tier,
       limits,
+      stageCounts,
       usage: {
         monthlyLeadsCount,
         totalLeadsCount,
@@ -262,7 +306,7 @@ export const crmService = {
   },
 
   async listLeads(seller, query = {}) {
-    const limits = getSellerCrmLimits(seller);
+    const limits = await getSellerCrmLimits(seller);
     const filter = {
       $or: [{ seller: seller.id }, { assignedTo: seller.id }],
     };
@@ -276,6 +320,7 @@ export const crmService = {
       .populate('property', PROP_FIELDS)
       .populate('layout', LAYOUT_FIELDS)
       .populate('buyer', 'name email phone')
+      .populate('customer', 'name email phone source budgetMax')
       .populate('assignedTo', 'name email');
 
     const { propMap, layoutMap } = await resolveUnlockMapsForLeads(docs);
@@ -304,8 +349,8 @@ export const crmService = {
     }
 
     const monthlyLimit = limits.maxMonthlyLeads;
-    const truncated = Boolean(monthlyLimit && serialized.length > monthlyLimit);
-    const items = monthlyLimit ? serialized.slice(0, monthlyLimit) : serialized;
+    const truncated = Boolean(monthlyLimit != null && serialized.length > monthlyLimit);
+    const items = monthlyLimit != null ? serialized.slice(0, monthlyLimit) : serialized;
 
     return {
       items,
@@ -313,6 +358,103 @@ export const crmService = {
       truncatedByFreeLimit: truncated,
       maxMonthlyLeads: monthlyLimit,
     };
+  },
+
+  async createManualLead(seller, input = {}) {
+    const name = String(input.name || '').trim();
+    const cleanPhone = input.phone ? normalizePhone(input.phone) : '';
+    const email = String(input.email || '').trim().toLowerCase();
+    const requirement = String(input.requirement || input.message || '').trim();
+    const stage = input.stage || 'new';
+    const leadSource = String(input.leadSource || 'manual').trim().slice(0, 40);
+    const budget =
+      input.budget !== undefined && input.budget !== null && input.budget !== ''
+        ? Number(input.budget)
+        : null;
+
+    const errors = {};
+    if (name.length < 2 || name.length > 120) errors.name = 'Customer name is required (2–120 chars)';
+    if (!cleanPhone) errors.phone = 'Enter a valid 10-digit Indian mobile number';
+    if (email && !isValidEmail(email)) errors.email = 'Enter a valid email address';
+    if (requirement.length < 3 || requirement.length > 1000) {
+      errors.requirement = 'Enter customer requirement (3–1000 characters)';
+    }
+    if (!CRM_LEAD_STAGES.includes(stage)) errors.stage = 'Select a valid lead stage';
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) {
+      errors.budget = 'Budget must be a non-negative number';
+    }
+    if (Object.keys(errors).length > 0) {
+      throw ApiError.badRequest('Validation failed', errors);
+    }
+
+    let linkedProp = null;
+    if (input.propertyId) {
+      linkedProp = await Property.findOne({ _id: input.propertyId, owner: seller.id });
+      if (!linkedProp) throw ApiError.badRequest('Selected property does not belong to you');
+    }
+
+    return plansService.withSellerLock(seller.id, async (freshSeller) => {
+      const limits = await getSellerCrmLimits(freshSeller);
+      const startOfMonth = monthStartDate();
+      if (limits.maxMonthlyLeads != null && limits.maxMonthlyLeads < 900000) {
+        const mCount = await Lead.countDocuments({
+          seller: seller.id,
+          createdAt: { $gte: startOfMonth },
+        });
+        if (mCount >= limits.maxMonthlyLeads) {
+          throw ApiError.forbidden(
+            `CRM monthly lead limit reached (${mCount}/${limits.maxMonthlyLeads}).`,
+          );
+        }
+      }
+
+      let customer = await CrmCustomer.findOne({ seller: seller.id, phone: cleanPhone });
+      if (!customer) {
+        if (limits.maxCustomers != null && limits.maxCustomers < 900000) {
+          const cCount = await CrmCustomer.countDocuments({ seller: seller.id });
+          if (cCount >= limits.maxCustomers) {
+            throw ApiError.forbidden(
+              `CRM customer limit reached (${cCount}/${limits.maxCustomers}).`,
+            );
+          }
+        }
+        customer = await CrmCustomer.create({
+          seller: seller.id,
+          source: 'manual',
+          name,
+          phone: cleanPhone,
+          email,
+          budgetMax: budget,
+          ...(linkedProp && { linkedProperties: [linkedProp._id] }),
+          notes: input.note ? [{ text: String(input.note).trim() }] : [],
+          interactions: [{ type: 'lead_created', summary: `Added lead (${leadSource}): ${requirement.slice(0, 120)}` }],
+        });
+      }
+
+      const lead = await Lead.create({
+        seller: seller.id,
+        buyer: null,
+        customer: customer._id,
+        property: linkedProp ? linkedProp._id : null,
+        leadSource,
+        budget,
+        stage,
+        message: requirement,
+        notes: input.note ? [{ text: String(input.note).trim(), author: seller.id }] : [],
+        activities: [
+          {
+            type: 'lead.created_manual',
+            summary: `Lead added manually (${leadSource})`,
+            actor: seller.id,
+          },
+        ],
+      });
+
+      const populated = await Lead.findById(lead._id)
+        .populate('property', PROP_FIELDS)
+        .populate('customer', 'name email phone source budgetMax');
+      return serializeCrmLead(populated, true);
+    });
   },
 
   async updateLead(seller, leadId, input = {}) {
@@ -325,6 +467,7 @@ export const crmService = {
       .populate('property', PROP_FIELDS)
       .populate('layout', LAYOUT_FIELDS)
       .populate('buyer', 'name email phone')
+      .populate('customer', 'name email phone source budgetMax')
       .populate('assignedTo', 'name email');
 
     if (!lead) throw ApiError.notFound('Lead not found');
@@ -334,7 +477,7 @@ export const crmService = {
       throw ApiError.forbidden('You do not have access to this lead');
     }
 
-    const limits = getSellerCrmLimits(seller);
+    const limits = await getSellerCrmLimits(seller);
 
     if (input.customStage !== undefined && input.customStage !== '') {
       if (!limits.customStages) {
@@ -395,7 +538,7 @@ export const crmService = {
   },
 
   async setCustomStages(seller, stages = []) {
-    const limits = getSellerCrmLimits(seller);
+    const limits = await getSellerCrmLimits(seller);
     if (!limits.customStages) {
       throw ApiError.forbidden('Custom lead stages require an active Premium plan');
     }
@@ -525,12 +668,16 @@ export const crmService = {
         }
       }
 
-      const limits = getSellerCrmLimits(freshSeller);
+      const limits = await getSellerCrmLimits(freshSeller);
       if (limits.maxCustomers != null) {
         const count = await CrmCustomer.countDocuments({ seller: seller.id });
         if (count >= limits.maxCustomers) {
+          const upgradeHint =
+            limits.tier === PLAN_TIERS.FREE
+              ? ' Upgrade to Premium for unlimited customers.'
+              : '';
           throw ApiError.forbidden(
-            `Free CRM customer limit reached (${count}/${limits.maxCustomers}). Upgrade to Premium for unlimited customers.`,
+            `CRM customer limit reached (${count}/${limits.maxCustomers}).${upgradeHint}`,
           );
         }
       }
@@ -592,15 +739,19 @@ export const crmService = {
     }
 
     return plansService.withSellerLock(seller.id, async (freshSeller) => {
-      const limits = getSellerCrmLimits(freshSeller);
+      const limits = await getSellerCrmLimits(freshSeller);
       if (limits.maxActiveReminders != null) {
         const pendingCount = await CrmReminder.countDocuments({
           seller: seller.id,
           status: CRM_REMINDER_STATUSES.PENDING,
         });
         if (pendingCount >= limits.maxActiveReminders) {
+          const upgradeHint =
+            limits.tier === PLAN_TIERS.FREE
+              ? ' Complete existing reminders or upgrade to Premium.'
+              : ' Complete existing reminders to add more.';
           throw ApiError.forbidden(
-            `Free CRM active reminder limit reached (${pendingCount}/${limits.maxActiveReminders}). Complete existing reminders or upgrade to Premium.`,
+            `CRM active reminder limit reached (${pendingCount}/${limits.maxActiveReminders}).${upgradeHint}`,
           );
         }
       }
@@ -633,17 +784,118 @@ export const crmService = {
     });
   },
 
-  async updateReminderStatus(seller, reminderId, status) {
-    if (![CRM_REMINDER_STATUSES.PENDING, CRM_REMINDER_STATUSES.COMPLETED].includes(status)) {
-      throw ApiError.badRequest('Invalid reminder status');
-    }
+  async updateReminderStatus(seller, reminderId, statusOrInput) {
+    const payload =
+      typeof statusOrInput === 'string' ? { status: statusOrInput } : statusOrInput || {};
     const rem = await CrmReminder.findOne({ _id: reminderId, seller: seller.id });
     if (!rem) throw ApiError.notFound('Reminder not found');
 
-    rem.status = status;
-    rem.completedAt = status === CRM_REMINDER_STATUSES.COMPLETED ? new Date() : null;
+    if (payload.status !== undefined) {
+      if (![CRM_REMINDER_STATUSES.PENDING, CRM_REMINDER_STATUSES.COMPLETED].includes(payload.status)) {
+        throw ApiError.badRequest('Invalid reminder status');
+      }
+      rem.status = payload.status;
+      rem.completedAt = payload.status === CRM_REMINDER_STATUSES.COMPLETED ? new Date() : null;
+    }
+    if (payload.dueAt !== undefined) {
+      const dt = new Date(payload.dueAt);
+      if (Number.isNaN(dt.getTime())) throw ApiError.badRequest('Provide a valid due date and time');
+      rem.dueAt = dt;
+    }
+    if (payload.note !== undefined) {
+      rem.note = String(payload.note || '').trim().slice(0, 500);
+    }
     await rem.save();
     return serializeReminder(rem);
+  },
+
+  async listPaymentReminders(seller) {
+    const docs = await CrmPaymentReminder.find({ seller: seller.id }).sort({ dueDate: 1 });
+    const nowMs = Date.now();
+    return docs.map((d) => {
+      const obj = d.toJSON();
+      if (
+        obj.status !== 'paid' &&
+        new Date(obj.dueDate).getTime() < nowMs &&
+        obj.status === 'pending'
+      ) {
+        obj.effectiveStatus = 'overdue';
+      } else {
+        obj.effectiveStatus = obj.status;
+      }
+      return obj;
+    });
+  },
+
+  async createPaymentReminder(seller, input = {}) {
+    const customerName = String(input.customerName || '').trim();
+    const purpose = String(input.purpose || '').trim();
+    const expectedAmount = Number(input.expectedAmount);
+    const dueDate = new Date(input.dueDate);
+    const status = input.status || 'pending';
+
+    const errors = {};
+    if (customerName.length < 2) errors.customerName = 'Customer name is required';
+    if (purpose.length < 2) errors.purpose = 'Payment purpose is required';
+    if (!Number.isFinite(expectedAmount) || expectedAmount <= 0) {
+      errors.expectedAmount = 'Expected amount must be greater than 0';
+    }
+    if (!input.dueDate || Number.isNaN(dueDate.getTime())) {
+      errors.dueDate = 'Valid due date is required';
+    }
+    if (!PAYMENT_REMINDER_STATUSES.includes(status)) {
+      errors.status = 'Invalid payment tracking status';
+    }
+    if (Object.keys(errors).length > 0) {
+      throw ApiError.badRequest('Validation failed', errors);
+    }
+
+    if (input.customerId) {
+      const owned = await CrmCustomer.exists({ _id: input.customerId, seller: seller.id });
+      if (!owned) throw ApiError.badRequest('Customer not found');
+    }
+
+    const doc = await CrmPaymentReminder.create({
+      seller: seller.id,
+      customer: input.customerId || null,
+      customerName,
+      purpose,
+      expectedAmount,
+      dueDate,
+      status,
+      note: String(input.note || '').trim().slice(0, 500),
+    });
+    return doc.toJSON();
+  },
+
+  async updatePaymentReminder(seller, id, input = {}) {
+    const doc = await CrmPaymentReminder.findOne({ _id: id, seller: seller.id });
+    if (!doc) throw ApiError.notFound('Payment reminder not found');
+    if (input.status !== undefined) {
+      if (!PAYMENT_REMINDER_STATUSES.includes(input.status)) {
+        throw ApiError.badRequest('Invalid payment tracking status');
+      }
+      doc.status = input.status;
+    }
+    if (input.dueDate !== undefined) {
+      const dt = new Date(input.dueDate);
+      if (Number.isNaN(dt.getTime())) throw ApiError.badRequest('Invalid due date');
+      doc.dueDate = dt;
+    }
+    if (input.note !== undefined) doc.note = String(input.note || '').trim().slice(0, 500);
+    if (input.expectedAmount !== undefined) {
+      const amt = Number(input.expectedAmount);
+      if (!Number.isFinite(amt) || amt <= 0) throw ApiError.badRequest('Invalid amount');
+      doc.expectedAmount = amt;
+    }
+    await doc.save();
+    return doc.toJSON();
+  },
+
+  async deletePaymentReminder(seller, id) {
+    const deleted = await CrmPaymentReminder.findOneAndDelete({ _id: id, seller: seller.id });
+    if (!deleted) throw ApiError.notFound('Payment reminder not found');
+    return { deleted: true };
   },
 
   async listSiteVisits(seller) {
@@ -719,7 +971,7 @@ export const crmService = {
   },
 
   async getAdvancedAnalytics(seller) {
-    const limits = getSellerCrmLimits(seller);
+    const limits = await getSellerCrmLimits(seller);
     if (!limits.advancedAnalytics) {
       throw ApiError.forbidden('Advanced CRM analytics & reports require an active Premium plan');
     }
