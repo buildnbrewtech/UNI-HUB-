@@ -78,19 +78,51 @@ export const cloudinaryAdapter = {
 
     // Stream from Cloudinary authenticated download endpoint using signed timestamp
     const { cloudName, apiKey, apiSecret } = env.cloudinary;
-    const resourceType = fileDoc.mimeType === 'application/pdf' ? 'raw' : 'image';
+    const isPdf = fileDoc.mimeType === 'application/pdf';
+    const resourceType = isPdf ? 'raw' : 'image';
+    const extMap = {
+      'image/jpeg': 'jpg',
+      'image/png': 'png',
+      'image/webp': 'webp',
+      'application/pdf': 'pdf',
+    };
+    const format = extMap[fileDoc.mimeType] || '';
     const timestamp = Math.floor(Date.now() / 1000);
-    const toSign = { public_id: fileDoc.storageKey, timestamp, type: 'authenticated' };
-    const signature = signCloudinaryParams(toSign, apiSecret);
-    const downloadUrl =
-      `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/download` +
-      `?public_id=${encodeURIComponent(fileDoc.storageKey)}` +
-      `&type=authenticated&api_key=${encodeURIComponent(apiKey)}` +
-      `&timestamp=${timestamp}&signature=${signature}`;
 
-    const res = await fetch(downloadUrl, { signal: AbortSignal.timeout(15000) });
-    if (!res.ok) throw ApiError.notFound(`Media asset could not be retrieved (${res.status})`);
-    return Buffer.from(await res.arrayBuffer());
+    const buildDownloadUrl = (extra = {}) => {
+      const toSign = { public_id: fileDoc.storageKey, timestamp, type: 'authenticated', ...extra };
+      const signature = signCloudinaryParams(toSign, apiSecret);
+      const params = new URLSearchParams({
+        ...toSign,
+        api_key: apiKey,
+        timestamp: String(timestamp),
+        signature,
+      });
+      return `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/download?${params.toString()}`;
+    };
+
+    const tryDownload = async (url) => {
+      if (!url) return null;
+      const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (r.ok) return Buffer.from(await r.arrayBuffer());
+      return null;
+    };
+
+    // 1. Try signed Cloudinary private download with explicit format when available.
+    const primaryBuf = await tryDownload(buildDownloadUrl(format && !isPdf ? { format } : {}));
+    if (primaryBuf) return primaryBuf;
+
+    // 2. Retry without format parameter (for assets stored with format in public_id).
+    const secondaryBuf = await tryDownload(buildDownloadUrl());
+    if (secondaryBuf) return secondaryBuf;
+
+    // 3. Fallback to signed delivery URL if remoteUrl was stored.
+    if (fileDoc.remoteUrl) {
+      const directBuf = await tryDownload(fileDoc.remoteUrl);
+      if (directBuf) return directBuf;
+    }
+
+    throw ApiError.notFound('Media asset could not be retrieved from Cloudinary');
   },
 
   buildOptimizedUrl(fileDoc, { width = 1200, quality = 'auto', format = 'auto' } = {}) {

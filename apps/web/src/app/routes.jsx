@@ -39,6 +39,7 @@ export default function AppRoutes() {
     <Routes>
       <Route element={<PublicLayout />}>
         <Route index element={<HomePage />} />
+        <Route path="plans" element={<Navigate to="/#plans" replace />} />
         <Route path="marketplace" element={<MarketplacePage />} />
         <Route path="properties" element={<PropertyListPage />} />
         <Route path="properties/compare" element={<PropertyComparePage />} />

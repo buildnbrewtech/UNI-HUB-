@@ -324,7 +324,9 @@ export default function DashboardLayout() {
                         active = `${location.pathname}${location.search}` === item.to;
                       } else if (item.exactPathOnly) {
                         active =
-                          location.pathname === item.to && !location.search.includes('tab=kyc');
+                          location.pathname === item.to &&
+                          !location.search.includes('tab=kyc') &&
+                          !location.search.includes('tab=preferences');
                       }
                       return `ws-nav-link ${active ? 'active' : ''}`;
                     }}

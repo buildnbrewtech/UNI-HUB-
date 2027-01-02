@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ROLES } from '@uniihub/shared';
 import { useAuth } from '../app/AuthContext.jsx';
-import { homeDashboardFor } from '../lib/dashboard.js';
+import { homeDashboardFor, sellerBasePathFor } from '../lib/dashboard.js';
 import { IconBell, IconHeart, UniiHubLogo } from './Icons.jsx';
 
 export default function Navbar() {
@@ -23,11 +23,16 @@ export default function Navbar() {
     pathname.startsWith('/layouts') ||
     pathname.startsWith('/s/') ||
     pathname.startsWith('/l/');
-  const isPlans = pathname === '/' && hash === '#plans';
+  const isPlans =
+    (pathname === '/' && hash === '#plans') ||
+    pathname === '/plans' ||
+    pathname.endsWith('/plans');
   const isAbout = pathname === '/about';
   const isContact = pathname === '/contact';
   const isSaved = pathname === '/dashboard/user/shortlist';
   const isCustomer = Boolean(user?.roles?.includes(ROLES.USER));
+  const isSeller = Boolean(user?.roles?.some((r) => r === ROLES.BROKER || r === ROLES.OWNER));
+  const plansHref = isSeller ? `${sellerBasePathFor(user)}/plans` : '/#plans';
 
   const handleLogout = async () => {
     await logout();
@@ -65,9 +70,9 @@ export default function Navbar() {
             <Link to="/marketplace" className={isMarketplace ? 'active' : ''} onClick={close}>
               Marketplace
             </Link>
-            <a href="/#plans" className={isPlans ? 'active' : ''} onClick={close}>
+            <Link to={plansHref} className={isPlans ? 'active' : ''} onClick={close}>
               Plans
-            </a>
+            </Link>
             <Link to="/about" className={isAbout ? 'active' : ''} onClick={close}>
               About
             </Link>

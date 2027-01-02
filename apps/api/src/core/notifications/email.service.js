@@ -116,10 +116,11 @@ export const emailService = {
 
       const payload = await res.json().catch(() => null);
       if (!res.ok) {
+        const errCode = payload?.code ? ` code=${payload.code}` : '';
         console.error(
-          `[email:brevo] Delivery failed (${res.status}) for ${template} -> ${cleanEmail}`,
+          `[email:brevo] Delivery failed (${res.status}${errCode}) for ${template} -> ${cleanEmail}`,
         );
-        return { delivered: false, mode: 'brevo', status: res.status };
+        return { delivered: false, mode: 'brevo', status: res.status, code: payload?.code || null };
       }
 
       if (dedupeKey) recentDeliveries.set(dedupeKey, now + dedupeTtlMs);

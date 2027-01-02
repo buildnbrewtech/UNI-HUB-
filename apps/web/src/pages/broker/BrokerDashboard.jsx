@@ -171,6 +171,29 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
   const effectiveRoleTitle = isLandlord ? 'Rental Provider' : roleTitle;
   const firstName = (user.name || effectiveRoleTitle).split(' ')[0];
   const kycStatus = user?.identityVerification?.status || VERIFICATION_STATUS.NONE;
+  const kycDismissKey = user?.id ? `uniihub_kyc_banner_dismissed_${user.id}_${kycStatus}` : '';
+  const [kycBannerDismissed, setKycBannerDismissed] = useState(() => {
+    try {
+      return kycDismissKey ? localStorage.getItem(kycDismissKey) === '1' : false;
+    } catch {
+      return false;
+    }
+  });
+  const walkthroughDismissed = (() => {
+    try {
+      return user?.id ? localStorage.getItem(`uniihub_walkthrough_dismissed_${user.id}`) === '1' : true;
+    } catch {
+      return true;
+    }
+  })();
+  const dismissKycBanner = () => {
+    try {
+      if (kycDismissKey) localStorage.setItem(kycDismissKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+    setKycBannerDismissed(true);
+  };
   const rentedCnt = statusCounts.rented || 0;
   const todayLabel = new Date().toLocaleDateString('en-IN', {
     day: '2-digit',
@@ -269,30 +292,40 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
               },
             ]}
           />
-          {kycStatus === VERIFICATION_STATUS.NONE && (
-            <div className="alert alert-info row-between">
+          {kycStatus === VERIFICATION_STATUS.NONE && walkthroughDismissed && !kycBannerDismissed && (
+            <div className="alert alert-info row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
               <span>
-                <strong>Identity KYC not submitted:</strong> Upload your Government Photo ID to
-                build trust and speed up listing approvals.
+                <strong>Identity KYC optional reminder:</strong> Upload your Government Photo ID
+                anytime to unlock a Verified badge.
               </span>
-              <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
-                Complete KYC
-              </Link>
+              <div className="row-actions">
+                <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
+                  Complete KYC
+                </Link>
+                <Button variant="outline" size="sm" type="button" onClick={dismissKycBanner}>
+                  Dismiss
+                </Button>
+              </div>
             </div>
           )}
-          {kycStatus === VERIFICATION_STATUS.PENDING && (
-            <div className="alert alert-info row-between">
+          {kycStatus === VERIFICATION_STATUS.PENDING && !kycBannerDismissed && (
+            <div className="alert alert-info row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
               <span>
                 <strong>Identity KYC Pending Review:</strong> Your verification document is under
                 admin review.
               </span>
-              <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
-                View Status
-              </Link>
+              <div className="row-actions">
+                <Link to="/dashboard/profile?tab=kyc" className="btn btn-sm btn-outline">
+                  View Status
+                </Link>
+                <Button variant="outline" size="sm" type="button" onClick={dismissKycBanner}>
+                  Hide
+                </Button>
+              </div>
             </div>
           )}
           {kycStatus === VERIFICATION_STATUS.REJECTED && (
-            <div className="alert alert-error row-between">
+            <div className="alert alert-error row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
               <span>
                 <strong>Identity KYC Rejected:</strong>{' '}
                 {user?.identityVerification?.note || 'Please upload a clear Government Photo ID.'}
@@ -675,6 +708,20 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                             >
                               Edit
                             </Link>
+                            {[PROPERTY_STATUS.DRAFT, PROPERTY_STATUS.REJECTED].includes(p.status) && (
+                              <Button
+                                size="sm"
+                                type="button"
+                                disabled={busyId === p.id}
+                                onClick={() =>
+                                  runListingAction(p.id, () =>
+                                    propertyApi.update(p.id, { submit: true }),
+                                  )
+                                }
+                              >
+                                Submit
+                              </Button>
+                            )}
                             <Button
                               variant="outline"
                               size="sm"

@@ -11,6 +11,7 @@ import {
   validateReportInput,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { openPrivateFileUrl, resolveApiUrl } from '../../lib/apiClient.js';
 import { filesApi } from '../../lib/coreApi.js';
 import { sellerBasePathFor } from '../../lib/dashboard.js';
 import Button from '../../components/Button.jsx';
@@ -187,9 +188,9 @@ export default function PropertyDetailPage() {
   const openPrivateDoc = async (fileId) => {
     try {
       const link = await filesApi.getPrivateLink(fileId);
-      window.open(link.url, '_blank', 'noopener,noreferrer');
+      await openPrivateFileUrl(link.url);
     } catch (err) {
-      alert(err.message);
+      setError(err);
     }
   };
 
@@ -301,9 +302,15 @@ export default function PropertyDetailPage() {
             <div className="gallery-hero">
               {activePhoto ? (
                 <img
-                  src={activePhoto.url}
+                  src={resolveApiUrl(activePhoto.url)}
                   alt={`${property.title} — photo ${activePhotoIdx + 1}`}
                   decoding="async"
+                  onError={(e) => {
+                    if (!e.currentTarget.dataset.fallbackApplied) {
+                      e.currentTarget.dataset.fallbackApplied = '1';
+                      e.currentTarget.src = fallbackImg;
+                    }
+                  }}
                 />
               ) : (
                 <div className="property-image" style={{ height: '100%' }}>
@@ -339,7 +346,18 @@ export default function PropertyDetailPage() {
                     aria-label={`View photo ${idx + 1}`}
                     onClick={() => setActivePhotoIdx(idx)}
                   >
-                    <img src={ph.url} alt="" loading="lazy" decoding="async" />
+                    <img
+                      src={resolveApiUrl(ph.url)}
+                      alt=""
+                      loading="lazy"
+                      decoding="async"
+                      onError={(e) => {
+                        if (!e.currentTarget.dataset.fallbackApplied) {
+                          e.currentTarget.dataset.fallbackApplied = '1';
+                          e.currentTarget.src = fallbackImg;
+                        }
+                      }}
+                    />
                   </button>
                 ))}
               </div>

@@ -10,6 +10,7 @@ import {
   validateProperty,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { openPrivateFileUrl, resolveApiUrl } from '../../lib/apiClient.js';
 import { filesApi } from '../../lib/coreApi.js';
 import { sellerBasePathFor } from '../../lib/dashboard.js';
 import Button from '../../components/Button.jsx';
@@ -64,7 +65,9 @@ const EMPTY = {
 
 function toPayload(form, { photos, brochure, ownershipDocs, asDraft, submit }) {
   const num = (v) => (v === '' || v === null || v === undefined ? undefined : Number(v));
-  const hasCoords = form.lat !== '' && form.lng !== '';
+  const latNum = form.lat !== '' ? Number(form.lat) : NaN;
+  const lngNum = form.lng !== '' ? Number(form.lng) : NaN;
+  const hasCoords = Number.isFinite(latNum) && Number.isFinite(lngNum);
   return {
     title: form.title.trim(),
     description: form.description.trim(),
@@ -77,7 +80,7 @@ function toPayload(form, { photos, brochure, ownershipDocs, asDraft, submit }) {
     city: form.city.trim(),
     locality: form.locality.trim(),
     exactAddress: form.exactAddress.trim(),
-    ...(hasCoords && { coordinates: { lat: Number(form.lat), lng: Number(form.lng) } }),
+    ...(hasCoords && { coordinates: { lat: latNum, lng: lngNum } }),
     area: num(form.area),
     bedrooms: num(form.bedrooms),
     bathrooms: num(form.bathrooms),
@@ -179,7 +182,7 @@ export default function PropertyFormPage() {
   const openPrivateDoc = async (fileId) => {
     try {
       const res = await filesApi.getPrivateLink(fileId);
-      window.open(res.url, '_blank', 'noopener,noreferrer');
+      await openPrivateFileUrl(res.url);
     } catch (err) {
       setServerError(err);
     }
@@ -557,7 +560,7 @@ export default function PropertyFormPage() {
                     <div key={p.id} className="card stack-tight" style={{ padding: '0.5rem' }}>
                       {p.url && (
                         <img
-                          src={p.url}
+                          src={resolveApiUrl(p.url)}
                           alt={p.originalName}
                           style={{
                             width: '100%',

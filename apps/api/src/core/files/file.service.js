@@ -189,7 +189,7 @@ export const filesService = {
       throw ApiError.forbidden('Signed document link has expired');
     }
 
-    const fileDoc = await FileAsset.findById(fileId).select('+storageKey');
+    const fileDoc = await FileAsset.findById(fileId).select('+storageKey +remoteUrl');
     if (!fileDoc || fileDoc.visibility !== 'private') {
       throw ApiError.notFound('Document not found');
     }

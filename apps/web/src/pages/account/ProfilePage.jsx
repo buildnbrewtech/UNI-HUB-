@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ALERT_FREQUENCIES,
@@ -16,6 +16,7 @@ import {
   validateProfileUpdate,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { openPrivateFileUrl } from '../../lib/apiClient.js';
 import { filesApi, verificationApi } from '../../lib/coreApi.js';
 import { homeDashboardFor, markOnboardingSkipped } from '../../lib/dashboard.js';
 import Button from '../../components/Button.jsx';
@@ -85,18 +86,35 @@ function TypeTiles({ selected = [], onToggle, error }) {
 
 export default function ProfilePage() {
   const { user, updateProfile, updatePreferences, refreshUser, hasRole } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const isOnboarding = searchParams.get('onboarding') === '1';
   const requestedTab = searchParams.get('tab');
   const showRolePrefs = hasRole(ROLES.USER, ROLES.OWNER, ROLES.BROKER);
   const isProvider = hasRole(ROLES.OWNER, ROLES.BROKER);
-  const [activeTab, setActiveTab] = useState(
-    requestedTab === 'kyc' || requestedTab === 'preferences' ? requestedTab : 'account',
-  );
-  const [tab, setTab] = useState(
-    isOnboarding ? 'preferences' : activeTab,
-  );
+  const resolveTabFromQuery = (qTab) => {
+    if (isOnboarding) return qTab === 'kyc' && isProvider ? 'kyc' : 'preferences';
+    if (qTab === 'kyc') return 'kyc';
+    if (qTab === 'preferences' && showRolePrefs) return 'preferences';
+    return 'account';
+  };
+  const [tab, setTab] = useState(() => resolveTabFromQuery(requestedTab));
+
+  useEffect(() => {
+    setTab(resolveTabFromQuery(requestedTab));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedTab, isOnboarding, showRolePrefs]);
+
+  const switchTab = (nextTab) => {
+    setTab(nextTab);
+    if (!isOnboarding) {
+      if (nextTab === 'account') {
+        setSearchParams({}, { replace: true });
+      } else {
+        setSearchParams({ tab: nextTab }, { replace: true });
+      }
+    }
+  };
   const [kycBusy, setKycBusy] = useState(false);
   const [kycMsg, setKycMsg] = useState('');
   const [kycErr, setKycErr] = useState(null);
@@ -318,10 +336,7 @@ export default function ProfilePage() {
             role="tab"
             aria-selected={tab === 'account'}
             className={`tab-btn ${tab === 'account' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('account');
-              setTab('account');
-            }}
+            onClick={() => switchTab('account')}
           >
             General Profile
           </button>
@@ -331,10 +346,7 @@ export default function ProfilePage() {
               role="tab"
               aria-selected={tab === 'preferences'}
               className={`tab-btn ${tab === 'preferences' ? 'active' : ''}`}
-              onClick={() => {
-                setActiveTab('preferences');
-                setTab('preferences');
-              }}
+              onClick={() => switchTab('preferences')}
             >
               Role Preferences
             </button>
@@ -344,10 +356,7 @@ export default function ProfilePage() {
             role="tab"
             aria-selected={tab === 'kyc'}
             className={`tab-btn ${tab === 'kyc' ? 'active' : ''}`}
-            onClick={() => {
-              setActiveTab('kyc');
-              setTab('kyc');
-            }}
+            onClick={() => switchTab('kyc')}
           >
             Private Identity KYC
           </button>
@@ -824,7 +833,7 @@ export default function ProfilePage() {
                       const link = await filesApi.getPrivateLink(
                         user.identityVerification.documentFile,
                       );
-                      window.open(link.url, '_blank', 'noopener,noreferrer');
+                      await openPrivateFileUrl(link.url);
                     } catch (err) {
                       setKycErr(err);
                     }

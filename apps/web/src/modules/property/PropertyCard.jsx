@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { IconMapPin, IconShield } from '../../components/Icons.jsx';
+import { resolveApiUrl } from '../../lib/apiClient.js';
 import { formatPrice } from './format.js';
 
 const CATEGORY_FALLBACKS = {
@@ -60,7 +61,7 @@ export default function PropertyCard({
 }) {
   const photos = property.photos || [];
   const fallbackImg = CATEGORY_FALLBACKS[property.type] || '/images/apartment.jpg';
-  const image = photos[0]?.url || fallbackImg;
+  const image = resolveApiUrl(photos[0]?.url) || fallbackImg;
   const sellerLabel = property.listedByRole === 'broker' ? 'Broker' : 'Owner';
   const typeLabel = TYPE_LABELS[property.type] || property.type;
   const txLabel = property.listingType === 'rent' ? 'Rent' : 'Buy';

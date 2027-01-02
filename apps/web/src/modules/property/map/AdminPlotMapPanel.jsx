@@ -7,12 +7,14 @@ import {
   MAX_PLOTS_PER_LAYOUT,
   PLOT_STATUS,
 } from '@uniihub/shared';
+import { openPrivateFileUrl, resolveApiUrl } from '../../../lib/apiClient.js';
 import { filesApi } from '../../../lib/coreApi.js';
 import Button from '../../../components/Button.jsx';
 import EmptyState from '../../../components/EmptyState.jsx';
 import ErrorMessage from '../../../components/ErrorMessage.jsx';
 import Loader from '../../../components/Loader.jsx';
 import SatellitePlotMap, { approxPolygonAreaSqFt } from './SatellitePlotMap.jsx';
+import { estimateDimensionsLabel, straightenPolygonRing, suggestNextPlotNumber } from './plotGeometry.js';
 import { plotMapApi } from './api.js';
 
 export default function AdminPlotMapPanel() {
@@ -99,7 +101,7 @@ export default function AdminPlotMapPanel() {
   const openPrivateDoc = async (fileId) => {
     try {
       const link = await filesApi.getPrivateLink(fileId);
-      window.open(link.url, '_blank', 'noopener,noreferrer');
+      await openPrivateFileUrl(link.url);
     } catch (err) {
       setError(err);
     }
@@ -444,7 +446,7 @@ export default function AdminPlotMapPanel() {
           <div className="row-actions" style={{ flexWrap: 'wrap' }}>
             {activeLayout.brochure && (
               <a
-                href={activeLayout.brochure.url}
+                href={resolveApiUrl(activeLayout.brochure.url)}
                 target="_blank"
                 rel="noreferrer"
                 className="btn btn-sm btn-outline"
@@ -553,7 +555,18 @@ export default function AdminPlotMapPanel() {
                   </button>
                 ))}
               </div>
-              <div className="row-actions">
+              <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+                {draftVertices.length === 4 && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setDraftVertices((v) => straightenPolygonRing(v))}
+                    title="Auto-align corners to crisp 90° right angles"
+                  >
+                    Straighten Corners
+                  </Button>
+                )}
                 <Button type="button" size="sm" variant="outline" onClick={undoVertex} disabled={!draftVertices.length}>
                   Undo
                 </Button>
@@ -569,7 +582,8 @@ export default function AdminPlotMapPanel() {
             {draftAreaSqFt > 0 && (
               <small className="text-muted">
                 Drawn polygon area: <strong>{draftAreaSqFt.toLocaleString('en-IN')} sq ft</strong> (
-                {(draftAreaSqFt / 43560).toFixed(2)} acres)
+                {(draftAreaSqFt / 10.7639104).toFixed(1)} m² · {(draftAreaSqFt / 43560).toFixed(2)} acres)
+                {draftVertices.length >= 3 && ` · Est. ${estimateDimensionsLabel(draftVertices)}`}
               </small>
             )}
 
@@ -586,8 +600,20 @@ export default function AdminPlotMapPanel() {
               }
               draftVertices={draftVertices}
               onAddDraftVertex={addVertex}
+              onUpdateDraftVertices={setDraftVertices}
+              onCloseDraftPolygon={() => {
+                if (drawMode === 'plot' && !plotForm.plotNumber) {
+                  setPlotForm((f) => ({
+                    ...f,
+                    plotNumber: suggestNextPlotNumber(activeLayout.plots || []),
+                    sizeSqFt: String(draftAreaSqFt || f.sizeSqFt || ''),
+                    dimensions: estimateDimensionsLabel(draftVertices) || f.dimensions,
+                  }));
+                }
+              }}
+              snapEnabled
               showSearch
-              height="440px"
+              height="480px"
             />
           </div>
 

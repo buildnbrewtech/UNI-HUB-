@@ -1,6 +1,12 @@
 const BASE_URL = (import.meta.env.VITE_API_URL || '/api/v1').trim().replace(/\/+$/, '');
 const CSRF_COOKIE = 'uniihub_csrf';
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+const PRE_AUTH_POST_PATHS = new Set([
+  '/auth/login',
+  '/auth/register',
+  '/auth/password/reset',
+  '/auth/otp/send',
+]);
 
 try {
   localStorage.removeItem('uniihub_token');
@@ -10,6 +16,63 @@ try {
 
 let cachedCsrfToken = '';
 let csrfInflight = null;
+
+/**
+ * Resolves a backend-relative URL (such as /api/v1/files/media/...) to the configured API origin
+ * so images, brochures, and private signed downloads work when frontend & backend are on separate domains.
+ */
+export function resolveApiUrl(rawUrl) {
+  if (!rawUrl) return '';
+  if (/^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('data:') || rawUrl.startsWith('blob:')) {
+    return rawUrl;
+  }
+  // Keep frontend static assets (e.g. /images/hero.jpg) on the frontend origin.
+  if (!rawUrl.startsWith('/api/')) return rawUrl;
+  if (/^https?:\/\//i.test(BASE_URL)) {
+    const apiOrigin = new URL(BASE_URL).origin;
+    return `${apiOrigin}${rawUrl}`;
+  }
+  return rawUrl;
+}
+
+/**
+ * Opens an authenticated private document via fetch + Blob URL so cookies and headers work
+ * reliably across separate frontend/backend domains (falls back to full backend URL tab).
+ */
+export async function openPrivateFileUrl(rawUrl) {
+  const fullUrl = resolveApiUrl(rawUrl);
+  if (!fullUrl) return;
+  const popup = window.open('', '_blank', 'noopener,noreferrer');
+  try {
+    const res = await fetch(fullUrl, {
+      method: 'GET',
+      credentials: 'include',
+    });
+    if (!res.ok) {
+      const payload = await res.json().catch(() => null);
+      if (popup) popup.close();
+      throw new ApiRequestError(
+        res.status,
+        payload?.message || `Could not open document (${res.status})`,
+      );
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    if (popup) {
+      popup.location.href = objectUrl;
+    } else {
+      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    }
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  } catch (err) {
+    if (popup && !popup.closed) popup.close();
+    throw err;
+  }
+}
+
+export function clearCsrfToken() {
+  cachedCsrfToken = '';
+}
 
 function readCookie(name) {
   if (typeof document === 'undefined') return '';
@@ -73,7 +136,11 @@ async function request(path, { method = 'GET', body, query, _csrfRetried = false
   const headers = { Accept: 'application/json' };
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json';
   if (!SAFE_METHODS.has(method)) {
-    const csrf = await ensureCsrfToken();
+    const isCrossOrigin = typeof document !== 'undefined' && !readCookie(CSRF_COOKIE);
+    const csrf =
+      isCrossOrigin && PRE_AUTH_POST_PATHS.has(path)
+        ? await fetchFreshCsrfToken()
+        : await ensureCsrfToken();
     if (csrf) headers['X-CSRF-Token'] = csrf;
   }
 

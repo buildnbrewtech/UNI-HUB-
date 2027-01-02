@@ -24,7 +24,16 @@ import EmptyState from '../../../components/EmptyState.jsx';
 import ErrorMessage from '../../../components/ErrorMessage.jsx';
 import FormField from '../../../components/FormField.jsx';
 import Loader from '../../../components/Loader.jsx';
-import SatellitePlotMap, { approxPolygonAreaSqFt } from './SatellitePlotMap.jsx';
+import SatellitePlotMap from './SatellitePlotMap.jsx';
+import {
+  estimateDimensionsLabel,
+  isValidLatLng,
+  openRing,
+  polygonAreaMetrics,
+  straightenPolygonRing,
+  subdivideQuadIntoGrid,
+  suggestNextPlotNumber,
+} from './plotGeometry.js';
 import { plotMapApi } from './api.js';
 
 const WORKFLOW_LABELS = {
@@ -111,6 +120,12 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
   const [drawTool, setDrawTool] = useState('plot');
   const [draftVertices, setDraftVertices] = useState([]);
   const [redoVertices, setRedoVertices] = useState([]);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [editingPlotId, setEditingPlotId] = useState('');
+  const [gridRows, setGridRows] = useState('1');
+  const [gridCols, setGridCols] = useState('4');
+  const [gridDefaultPrice, setGridDefaultPrice] = useState('2500000');
+  const [gridDefaultFacing, setGridDefaultFacing] = useState(FACING_DIRECTIONS[2]);
   const [featureLabel, setFeatureLabel] = useState('');
   const [commonSpaceSubtype, setCommonSpaceSubtype] = useState('park');
 
@@ -230,9 +245,93 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
   const clearVertices = () => {
     setDraftVertices([]);
     setRedoVertices([]);
+    setEditingPlotId('');
   };
 
-  const drawnSqFt = draftVertices.length >= 3 ? approxPolygonAreaSqFt(draftVertices) : 0;
+  const handleStartEditPlot = (p) => {
+    if (!p) return;
+    setSelectedPlot(p);
+    setDrawTool('plot');
+    setEditingPlotId(p.id);
+    const corners = openRing(p.boundary?.coordinates?.[0] || []);
+    setDraftVertices(corners);
+    setRedoVertices([]);
+    setPlotForm({
+      plotNumber: String(p.plotNumber || ''),
+      areaValue: String(p.areaValue ?? p.sizeSqFt ?? ''),
+      areaUnit: p.areaUnit || PLOT_AREA_UNITS.SQ_FT,
+      dimensions: p.dimensions || '',
+      facing: p.facing || FACING_DIRECTIONS[2],
+      price: String(p.price ?? ''),
+      status: p.status || PLOT_STATUS.AVAILABLE,
+      notes: p.notes || '',
+    });
+    setInfo(`Editing Plot ${p.plotNumber} — drag white corners on the map to adjust, or update metadata below.`);
+  };
+
+  const handleAutoFillFromPolygon = () => {
+    if (draftVertices.length < 3 || !activeLayout) return;
+    const metrics = polygonAreaMetrics(draftVertices);
+    const nextNum = editingPlotId ? plotForm.plotNumber : suggestNextPlotNumber(activeLayout.plots || []);
+    const dims = estimateDimensionsLabel(draftVertices);
+    setPlotForm((f) => ({
+      ...f,
+      plotNumber: f.plotNumber || nextNum,
+      areaValue: String(Math.round(metrics.sqFt)),
+      areaUnit: PLOT_AREA_UNITS.SQ_FT,
+      dimensions: dims || f.dimensions,
+    }));
+  };
+
+  const handleAutoSubdivideBlock = async () => {
+    if (!activeLayout) return;
+    if (draftVertices.length !== 4) {
+      setError('Click exactly 4 corners around a plot block to auto-split into a numbered plot grid.');
+      return;
+    }
+    const r = Math.max(1, Math.min(20, Number(gridRows) || 1));
+    const c = Math.max(1, Math.min(20, Number(gridCols) || 1));
+    const existingCount = activeLayout.plots?.length || 0;
+    if (existingCount + r * c > MAX_PLOTS_PER_LAYOUT) {
+      setError(`This grid would exceed the maximum of ${MAX_PLOTS_PER_LAYOUT} plots per layout.`);
+      return;
+    }
+    const cells = subdivideQuadIntoGrid(draftVertices, r, c);
+    setBusy(true);
+    setError(null);
+    setInfo('');
+    try {
+      let runningPlots = activeLayout.plots || [];
+      for (const ring of cells) {
+        const metrics = polygonAreaMetrics(ring);
+        const plotNumber = suggestNextPlotNumber(runningPlots);
+        const dims = estimateDimensionsLabel(ring);
+        const res = await plotMapApi.sellerAddPlot(activeLayout.id, {
+          plotNumber,
+          areaValue: Math.round(metrics.sqFt),
+          areaUnit: PLOT_AREA_UNITS.SQ_FT,
+          sizeSqFt: Math.round(metrics.sqFt),
+          dimensions: dims,
+          facing: gridDefaultFacing,
+          price: Number(gridDefaultPrice) || 0,
+          status: PLOT_STATUS.AVAILABLE,
+          notes: '',
+          boundary: { type: 'Polygon', coordinates: [ring] },
+        });
+        runningPlots = res.layout.plots || [];
+        setLayouts((prev) => (prev || []).map((x) => (x.id === res.layout.id ? res.layout : x)));
+      }
+      clearVertices();
+      setInfo(`Auto-generated ${cells.length} adjusted plots! Click any plot to fine-tune its corners, number, or price.`);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const drawnMetrics = draftVertices.length >= 3 ? polygonAreaMetrics(draftVertices) : { m2: 0, sqFt: 0, acres: 0 };
+  const drawnSqFt = Math.round(drawnMetrics.sqFt);
 
   const handleCreatePrivateDraft = async (e) => {
     e.preventDefault();
@@ -449,24 +548,30 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
         ? drawnSqFt
         : 0;
     const unit = plotForm.areaValue ? plotForm.areaUnit : PLOT_AREA_UNITS.SQ_FT;
+    const plotNum = plotForm.plotNumber.trim() || suggestNextPlotNumber(activeLayout.plots || []);
+    const dims = plotForm.dimensions.trim() || estimateDimensionsLabel(draftVertices);
     const closedRing = [...draftVertices, draftVertices[0]];
 
     setBusy(true);
     setError(null);
     try {
-      const res = await plotMapApi.sellerAddPlot(activeLayout.id, {
-        plotNumber: plotForm.plotNumber.trim(),
+      const payload = {
+        plotNumber: plotNum,
         areaValue: areaVal,
         areaUnit: unit,
         sizeSqFt: convertPlotAreaToSqFt(areaVal, unit),
-        dimensions: plotForm.dimensions.trim(),
+        dimensions: dims,
         facing: plotForm.facing,
         price: Number(plotForm.price),
         status: plotForm.status,
         notes: plotForm.notes.trim(),
         boundary: { type: 'Polygon', coordinates: [closedRing] },
-      });
+      };
+      const res = editingPlotId
+        ? await plotMapApi.sellerUpdatePlot(activeLayout.id, editingPlotId, payload)
+        : await plotMapApi.sellerAddPlot(activeLayout.id, payload);
       setLayouts((prev) => (prev || []).map((x) => (x.id === res.layout.id ? res.layout : x)));
+      const wasEdit = Boolean(editingPlotId);
       clearVertices();
       setPlotForm((f) => ({
         ...f,
@@ -476,7 +581,11 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
         price: '',
         notes: '',
       }));
-      setInfo(`Plot ${plotForm.plotNumber.trim()} saved to your private layout.`);
+      setInfo(
+        wasEdit
+          ? `Plot ${plotNum} updated and saved.`
+          : `Plot ${plotNum} saved to your private layout.`,
+      );
     } catch (err) {
       setError(err);
     } finally {
@@ -856,12 +965,14 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
               between Satellite View and Street Map anytime.
             </small>
             <SatellitePlotMap
-              center={{
-                lat: Number(createForm.lat || 21.1458),
-                lng: Number(createForm.lng || 79.0882),
-              }}
+              center={
+                isValidLatLng(createForm.lat, createForm.lng)
+                  ? { lat: Number(createForm.lat), lng: Number(createForm.lng) }
+                  : { lat: 21.1458, lng: 79.0882 }
+              }
               drawMode="pick_center"
               showSearch
+              showFloatingPlotCard={false}
               height="310px"
               onPickCenter={({ lat, lng }) =>
                 setCreateForm((f) => ({ ...f, lat: String(lat), lng: String(lng) }))
@@ -1136,7 +1247,26 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                         </button>
                       ))}
                     </div>
-                    <div className="row-actions">
+                    <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className={`chip-btn ${snapEnabled ? 'active' : ''}`}
+                        onClick={() => setSnapEnabled((s) => !s)}
+                        title="Auto-snap drawn corners to nearby plots, edges, and boundaries"
+                      >
+                        {snapEnabled ? 'Auto-Snap: ON' : 'Auto-Snap: OFF'}
+                      </button>
+                      {draftVertices.length === 4 && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          onClick={() => setDraftVertices((v) => straightenPolygonRing(v))}
+                          title="Auto-align 4 corners to crisp 90° right angles"
+                        >
+                          Straighten Corners
+                        </Button>
+                      )}
                       <Button
                         type="button"
                         size="sm"
@@ -1159,20 +1289,26 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                         type="button"
                         size="sm"
                         variant="outline"
-                        disabled={!draftVertices.length}
+                        disabled={!draftVertices.length && !editingPlotId}
                         onClick={clearVertices}
                       >
-                        Clear ({draftVertices.length})
+                        {editingPlotId ? 'Cancel Edit' : `Clear (${draftVertices.length})`}
                       </Button>
                     </div>
                   </div>
                   <div className="row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
-                    <small className="text-muted">{activePreset.hint}</small>
+                    <small className="text-muted">
+                      {editingPlotId
+                        ? `Adjusting Plot ${plotForm.plotNumber}: drag white corners with your mouse, or click Save below.`
+                        : `${activePreset.hint} Drag white corner dots anytime to adjust. Double-click or click the green first dot to finish.`}
+                    </small>
                     {drawnSqFt > 0 && (
                       <small>
-                        Drawn Polygon Area:{' '}
-                        <strong>{drawnSqFt.toLocaleString('en-IN')} sq ft</strong> (
-                        {(drawnSqFt / 43560).toFixed(2)} acres)
+                        Area:{' '}
+                        <strong>{drawnMetrics.m2.toFixed(1)} m²</strong> /{' '}
+                        <strong>{drawnSqFt.toLocaleString('en-IN')} ft²</strong> (
+                        {drawnMetrics.acres.toFixed(2)} acres) ·{' '}
+                        <strong>{estimateDimensionsLabel(draftVertices)}</strong>
                       </small>
                     )}
                   </div>
@@ -1190,8 +1326,13 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                 drawGeometryType={mapDrawGeoType}
                 draftVertices={draftVertices}
                 onAddDraftVertex={addVertex}
+                onUpdateDraftVertices={setDraftVertices}
+                onCloseDraftPolygon={handleAutoFillFromPolygon}
+                snapEnabled={snapEnabled}
+                editingPlotId={editingPlotId}
+                projectBadge={activeLayout.title}
                 showSearch
-                height="440px"
+                height="500px"
               />
 
               {/* SAVE CONTROLS FOR DRAWN ELEMENTS */}
@@ -1276,23 +1417,19 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
 
               {canDirectEdit && drawTool === 'plot' && (
                 <form onSubmit={handleSaveDrawnPlot} className="card-subtle stack-tight">
-                  <div className="row-between">
+                  <div className="row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
                     <strong>
-                      Add Drawn Plot ({activeLayout.plots?.length || 0} / {MAX_PLOTS_PER_LAYOUT})
+                      {editingPlotId
+                        ? `Edit Plot ${plotForm.plotNumber || ''} (Polygon & Details)`
+                        : `Add Drawn Plot (${activeLayout.plots?.length || 0} / ${MAX_PLOTS_PER_LAYOUT})`}
                     </strong>
-                    {drawnSqFt > 0 && !plotForm.areaValue && (
+                    {drawnSqFt > 0 && (
                       <button
                         type="button"
                         className="link-btn"
-                        onClick={() =>
-                          setPlotForm((f) => ({
-                            ...f,
-                            areaValue: String(drawnSqFt),
-                            areaUnit: PLOT_AREA_UNITS.SQ_FT,
-                          }))
-                        }
+                        onClick={handleAutoFillFromPolygon}
                       >
-                        Use drawn area ({drawnSqFt} sq ft)
+                        Auto-fill size, dimensions &amp; next # ({drawnSqFt.toLocaleString('en-IN')} sq ft)
                       </button>
                     )}
                   </div>
@@ -1382,11 +1519,82 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                     value={plotForm.notes}
                     onChange={(e) => setPlotForm({ ...plotForm, notes: e.target.value })}
                   />
-                  <div>
+                  <div className="row-actions" style={{ flexWrap: 'wrap' }}>
                     <Button type="submit" disabled={busy || draftVertices.length < 3}>
-                      Save Drawn Plot to Private Draft
+                      {editingPlotId ? 'Save Plot Changes' : 'Save Drawn Plot to Private Draft'}
                     </Button>
+                    {editingPlotId && (
+                      <Button type="button" variant="outline" onClick={clearVertices}>
+                        Cancel Edit
+                      </Button>
+                    )}
                   </div>
+
+                  {/* Quick Power Tool: Split 4-corner block into a grid of equal plots */}
+                  {!editingPlotId && draftVertices.length === 4 && (
+                    <div
+                      className="card-subtle stack-tight"
+                      style={{ marginTop: '0.5rem', borderLeft: '3px solid var(--primary)' }}
+                    >
+                      <strong style={{ fontSize: 'var(--text-sm)' }}>
+                        Auto-Adjust Block → Split 4 Corners into Plot Grid
+                      </strong>
+                      <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+                        <label style={{ fontSize: 'var(--text-xs)' }}>
+                          Rows:{' '}
+                          <input
+                            type="number"
+                            min="1"
+                            max="20"
+                            value={gridRows}
+                            onChange={(e) => setGridRows(e.target.value)}
+                            style={{ width: '64px' }}
+                          />
+                        </label>
+                        <label style={{ fontSize: 'var(--text-xs)' }}>
+                          Plots/Row:{' '}
+                          <input
+                            type="number"
+                            min="1"
+                            max="20"
+                            value={gridCols}
+                            onChange={(e) => setGridCols(e.target.value)}
+                            style={{ width: '64px' }}
+                          />
+                        </label>
+                        <label style={{ fontSize: 'var(--text-xs)' }}>
+                          Default ₹:{' '}
+                          <input
+                            type="number"
+                            min="0"
+                            value={gridDefaultPrice}
+                            onChange={(e) => setGridDefaultPrice(e.target.value)}
+                            style={{ width: '110px' }}
+                          />
+                        </label>
+                        <select
+                          aria-label="Default facing for grid plots"
+                          value={gridDefaultFacing}
+                          onChange={(e) => setGridDefaultFacing(e.target.value)}
+                        >
+                          {FACING_DIRECTIONS.map((f) => (
+                            <option key={f} value={f}>
+                              {f.replace(/_/g, ' ')}
+                            </option>
+                          ))}
+                        </select>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={busy}
+                          onClick={handleAutoSubdivideBlock}
+                        >
+                          Generate {Math.max(1, Number(gridRows) || 1) * Math.max(1, Number(gridCols) || 1)} Plots
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </form>
               )}
 
@@ -1524,15 +1732,26 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                           </td>
                           {canDirectEdit && (
                             <td data-label="Actions" onClick={(e) => e.stopPropagation()}>
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant="danger"
-                                disabled={busy}
-                                onClick={() => handleDeletePlot(p.id)}
-                              >
-                                Delete
-                              </Button>
+                              <div className="row-actions">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() => handleStartEditPlot(p)}
+                                >
+                                  Edit
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="danger"
+                                  disabled={busy}
+                                  onClick={() => handleDeletePlot(p.id)}
+                                >
+                                  Delete
+                                </Button>
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -1922,7 +2141,9 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                   drawMode="boundary"
                   draftVertices={draftVertices}
                   onAddDraftVertex={addVertex}
-                  height="340px"
+                  onUpdateDraftVertices={setDraftVertices}
+                  snapEnabled={snapEnabled}
+                  height="380px"
                 />
               </div>
 

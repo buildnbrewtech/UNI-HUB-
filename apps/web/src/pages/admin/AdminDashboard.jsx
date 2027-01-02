@@ -14,6 +14,7 @@ import {
   isPremiumPlanActive,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { openPrivateFileUrl, resolveApiUrl } from '../../lib/apiClient.js';
 import {
   adminDashboardApi,
   adminUsersApi,
@@ -140,7 +141,7 @@ export default function AdminDashboard() {
   const openPrivateDoc = async (fileId) => {
     try {
       const link = await filesApi.getPrivateLink(fileId);
-      window.open(link.url, '_blank', 'noopener,noreferrer');
+      await openPrivateFileUrl(link.url);
     } catch (err) {
       setError(err);
     }
@@ -545,7 +546,7 @@ export default function AdminDashboard() {
               <div className="row-actions">
                 {p.photos?.map((ph) => (
                   <span key={ph.id} className="chip">
-                    <a href={ph.url} target="_blank" rel="noopener noreferrer">
+                    <a href={resolveApiUrl(ph.url)} target="_blank" rel="noopener noreferrer">
                       Photo: {ph.originalName}
                     </a>{' '}
                     ({ph.moderationStatus})
@@ -566,7 +567,7 @@ export default function AdminDashboard() {
                 ))}
                 {p.brochure && (
                   <span className="chip">
-                    <a href={p.brochure.url} target="_blank" rel="noopener noreferrer">
+                    <a href={resolveApiUrl(p.brochure.url)} target="_blank" rel="noopener noreferrer">
                       Brochure: {p.brochure.originalName}
                     </a>
                   </span>

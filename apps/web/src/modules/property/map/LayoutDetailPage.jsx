@@ -11,6 +11,7 @@ import {
   validateLeadInput,
 } from '@uniihub/shared';
 import { useAuth } from '../../../app/AuthContext.jsx';
+import { resolveApiUrl } from '../../../lib/apiClient.js';
 import Button from '../../../components/Button.jsx';
 import EmptyState from '../../../components/EmptyState.jsx';
 import ErrorMessage from '../../../components/ErrorMessage.jsx';
@@ -134,9 +135,10 @@ export default function LayoutDetailPage() {
 
   const galleryPhotos =
     layout.photos?.length > 0
-      ? layout.photos
+      ? layout.photos.map((ph) => ({ ...ph, url: resolveApiUrl(ph.url) }))
       : [{ id: 'proj-cover', url: layout.coverImage || '/images/plot.jpg' }];
   const activePhoto = galleryPhotos[activePhotoIdx] || galleryPhotos[0];
+  const resolvedBrochureUrl = layout.brochure?.url ? resolveApiUrl(layout.brochure.url) : '';
 
   const shareUrl = layout.shareSlug
     ? `${window.location.origin}/l/${layout.shareSlug}`
@@ -278,7 +280,7 @@ export default function LayoutDetailPage() {
           )}
           {layout.brochure && (
             <a
-              href={layout.brochure.url}
+              href={resolvedBrochureUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="btn btn-brand-outline btn-sm"
@@ -520,7 +522,13 @@ export default function LayoutDetailPage() {
                     commonAreas={layout.commonAreas || []}
                     selectedPlotId={selectedPlot?.id}
                     onSelectPlot={(p) => setSelectedPlotId(p.id)}
-                    height="430px"
+                    projectBadge={layout.title}
+                    quickActions={{
+                      onInfo: () => setActiveTab('overview'),
+                      onPhotos: () => window.scrollTo({ top: 0, behavior: 'smooth' }),
+                      brochureUrl: resolvedBrochureUrl || null,
+                    }}
+                    height="500px"
                   />
                 ) : (
                   <PlainLayoutSvg

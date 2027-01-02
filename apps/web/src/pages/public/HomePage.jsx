@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { PLANS, ROLES } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
 import Button from '../../components/Button.jsx';
@@ -447,7 +447,75 @@ function VisitorHome() {
         </div>
       </section>
 
-      {/* Section 5 – Featured Owners & Brokers (Dev-only Demo Profiles) */}
+      {/* Section 5 – Plans (from shared PLANS config) */}
+      <section id="plans" className="home-section-band home-section-cream" aria-labelledby="plans-heading">
+        <div className="container stack">
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div>
+              <span className="section-eyebrow">For Property Owners &amp; Brokers</span>
+              <h2 id="plans-heading" style={{ marginBottom: '0.2rem' }}>
+                Simple, Transparent Plans
+              </h2>
+              <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-sm)' }}>
+                Start free and upgrade whenever you need more listings, CRM tools, and plot layout
+                verification.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-2">
+            <article className="card stack-tight">
+              <div className="row-between">
+                <h3 style={{ margin: 0 }}>{PLANS.free.name}</h3>
+                <span className="badge badge-draft">Starter</span>
+              </div>
+              <p className="price price-lg" style={{ margin: 0 }}>
+                ₹0 <small className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>/ month</small>
+              </p>
+              <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: 1.75 }}>
+                <li>Up to {PLANS.free.maxActiveListings} active listings (pending, live, or on hold)</li>
+                <li>Standard Marketplace placement &amp; enquiry inbox</li>
+                <li>Basic CRM workspace &amp; private plot layout drafts</li>
+                <li>Free account registration with OTP verification</li>
+              </ul>
+              <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
+                <Link to="/register" className="btn btn-outline">
+                  Get Started Free
+                </Link>
+              </div>
+            </article>
+
+            <article
+              className="card stack-tight"
+              style={{ border: '2px solid var(--primary)', background: 'var(--surface)' }}
+            >
+              <div className="row-between">
+                <h3 style={{ margin: 0 }}>{PLANS.premium.name}</h3>
+                <span className="badge badge-sponsored">Popular</span>
+              </div>
+              <p className="price price-lg" style={{ margin: 0 }}>
+                ₹{PLANS.premium.priceInr}{' '}
+                <small className="text-muted" style={{ fontSize: 'var(--text-sm)' }}>
+                  / {PLANS.premium.durationDays} days
+                </small>
+              </p>
+              <ul style={{ margin: 0, paddingLeft: '1.2rem', lineHeight: 1.75 }}>
+                <li>Up to {PLANS.premium.maxActiveListings} active listings</li>
+                <li>Sponsored priority placement in Marketplace search</li>
+                <li>Full CRM, analytics &amp; follow-up reminders</li>
+                <li>1 verified public plot layout (up to {PLANS.premium.maxPlotsPerLayout} plots)</li>
+              </ul>
+              <div style={{ marginTop: 'auto', paddingTop: '0.5rem' }}>
+                <Link to="/register" className="btn">
+                  Create Account &amp; Upgrade →
+                </Link>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      {/* Section 6 – Featured Owners & Brokers (Dev-only Demo Profiles) */}
       {import.meta.env.DEV && (
         <section className="home-section-band home-section-surface" aria-labelledby="sellers-heading">
           <div className="container stack">
@@ -525,13 +593,21 @@ function VisitorHome() {
 
 export default function HomePage() {
   const { user } = useAuth();
+  const { hash } = useLocation();
+
+  useEffect(() => {
+    if (hash === '#plans') {
+      const el = document.getElementById('plans');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [hash]);
 
   if (user) {
     const isSellerOrAdmin =
       isAnyAdminUser(user) ||
       user.roles?.some((r) => [ROLES.OWNER, ROLES.BROKER].includes(r));
     if (isSellerOrAdmin) {
-      return <Navigate to={homeDashboardFor(user)} replace />;
+      return <Navigate to={hash === '#plans' ? `${homeDashboardFor(user)}/plans` : homeDashboardFor(user)} replace />;
     }
     return <UserHome user={user} />;
   }

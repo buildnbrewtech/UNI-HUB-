@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api } from '../lib/apiClient.js';
+import { api, clearCsrfToken } from '../lib/apiClient.js';
 
 const AuthContext = createContext(null);
 
@@ -58,6 +58,7 @@ export function AuthProvider({ children }) {
     try {
       await api.post('/auth/logout', {});
     } finally {
+      clearCsrfToken();
       setUser(null);
     }
   }, []);
