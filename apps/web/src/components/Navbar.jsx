@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ROLES } from '@uniihub/shared';
 import { useAuth } from '../app/AuthContext.jsx';
-import { homeDashboardFor, sellerBasePathFor } from '../lib/dashboard.js';
+import { homeDashboardFor } from '../lib/dashboard.js';
 import { IconBell, IconHeart, UniiHubLogo } from './Icons.jsx';
 
 export default function Navbar() {
@@ -31,8 +31,7 @@ export default function Navbar() {
   const isContact = pathname === '/contact';
   const isSaved = pathname === '/dashboard/user/shortlist';
   const isCustomer = Boolean(user?.roles?.includes(ROLES.USER));
-  const isSeller = Boolean(user?.roles?.some((r) => r === ROLES.BROKER || r === ROLES.OWNER));
-  const plansHref = isSeller ? `${sellerBasePathFor(user)}/plans` : '/#plans';
+  const plansHref = '/plans';
 
   const handleLogout = async () => {
     await logout();

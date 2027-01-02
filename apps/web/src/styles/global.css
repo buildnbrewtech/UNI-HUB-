@@ -5658,3 +5658,163 @@ button {
     padding: 1rem 1.05rem;
   }
 }
+
+/* ==========================================================================
+   UNIFIED HOVER HIGHLIGHTING ACROSS ALL PANELS & PUBLIC WEBSITE
+   Palette: Deep Charcoal (#181916) | Gold Accent (#AD721F) | Warm Hover (#F6ECDC)
+   ========================================================================== */
+
+/* ---------- Workspace Sidebar & Topbar Hover Highlight ---------- */
+.workspace-app.is-admin-portal .ws-nav-link:not(.active):hover {
+  background: rgba(173, 114, 31, 0.22);
+  border-color: rgba(173, 114, 31, 0.55);
+  color: #FFFFFF !important;
+  transform: translateX(2px);
+}
+
+.workspace-app.is-admin-portal .ws-nav-link:not(.active):hover .ws-nav-icon {
+  color: #EFDAB6;
+}
+
+.workspace-app.is-admin-portal .ws-icon-btn:hover,
+.workspace-app.is-admin-portal .ws-burger:hover {
+  background: #F6ECDC;
+  border-color: #AD721F;
+  color: #8E5B15;
+}
+
+.workspace-app.is-admin-portal .ws-user-chip:hover {
+  background: #F6ECDC;
+  border-color: rgba(173, 114, 31, 0.5);
+}
+
+.workspace-app.is-admin-portal .ws-topbar .btn-outline:hover {
+  background: #F6ECDC;
+  border-color: #AD721F;
+  color: #181916;
+}
+
+/* ---------- Public Navbar & Dropdown Menu Hover Highlight ---------- */
+.nav-links a:not(.btn) {
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.nav-links a:not(.btn):hover {
+  background: #F6ECDC;
+  color: #8E5B15;
+}
+
+.nav-links a:not(.btn).active:hover {
+  background: #EFDAB6;
+  color: #181916;
+}
+
+.profile-menu-dropdown a,
+.profile-menu-dropdown button {
+  transition: background 0.15s ease, color 0.15s ease, padding-left 0.15s ease;
+}
+
+.profile-menu-dropdown a:hover,
+.profile-menu-dropdown button:hover {
+  background: #F6ECDC;
+  color: #8E5B15;
+  padding-left: 0.95rem;
+}
+
+/* ---------- Buttons Hover Highlight ---------- */
+.btn {
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+.btn:not(:disabled):not(.btn-outline):not(.btn-danger):not(.btn-success):not(.btn-brand-outline):hover {
+  box-shadow: 0 6px 16px rgba(173, 114, 31, 0.28);
+  transform: translateY(-1px);
+}
+
+.btn-outline:not(:disabled):hover,
+.btn-brand-outline:not(:disabled):hover {
+  background: #F6ECDC;
+  border-color: #AD721F;
+  color: #181916;
+}
+
+/* ---------- Tabs, Chips, Filters & Segmented Options Hover Highlight ---------- */
+.tab-btn:not(.active):hover {
+  background: #F6ECDC;
+  color: #8E5B15;
+  border-radius: 8px 8px 0 0;
+}
+
+.chip:not(.active):hover,
+.chip-btn:not(.active):hover,
+.segmented-btn:not(.active):hover,
+.mp-seg-btn:not(.active):hover,
+.hero-folder-tab:not(.active):hover,
+.view-toggle-btn:not(.active):hover,
+.workspace-app.is-admin-portal .chip:not(.active):hover,
+.workspace-app.is-admin-portal .chip-btn:not(.active):hover {
+  background: #F6ECDC;
+  border-color: #AD721F;
+  color: #181916;
+}
+
+.link-btn {
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.link-btn:hover {
+  color: #8E5B15;
+  text-decoration: underline;
+}
+
+/* ---------- Cards, KPI Boxes & Table Rows Hover Highlight ---------- */
+.kpi-card,
+.layout-pill-btn,
+.select-tile,
+.property-card,
+.audience-card {
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease, transform 0.16s ease;
+}
+
+.kpi-card:hover,
+.property-card:hover,
+.audience-card:hover,
+.select-tile:not(.active):hover,
+.layout-pill-btn:not(.active):hover {
+  border-color: rgba(173, 114, 31, 0.55);
+  box-shadow: 0 8px 20px rgba(24, 25, 22, 0.08);
+  transform: translateY(-1px);
+}
+
+.layout-pill-btn:not(.active):hover,
+.select-tile:not(.active):hover {
+  background: #FCF6E8;
+}
+
+/* ---------- Form Controls Hover Highlight ---------- */
+input:not([type='checkbox']):not([type='radio']):not(:disabled):hover,
+select:not(:disabled):hover,
+textarea:not(:disabled):hover {
+  border-color: #AD721F;
+}
+
+/* ---------- Footer Links Hover Highlight ---------- */
+.footer-col a {
+  transition: color 0.15s ease, transform 0.15s ease;
+  display: inline-block;
+}
+
+.footer-col a:hover {
+  color: #EFDAB6;
+  transform: translateX(3px);
+}
+
+/* ---------- Subtle Accessible Focus Highlight ---------- */
+a:focus-visible,
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #AD721F;
+  outline-offset: 2px;
+}

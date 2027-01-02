@@ -7,6 +7,7 @@ import PublicLayout from '../layouts/PublicLayout.jsx';
 import DashboardLayout from '../layouts/DashboardLayout.jsx';
 
 import HomePage from '../pages/public/HomePage.jsx';
+import PlansPage from '../pages/public/PlansPage.jsx';
 import MarketplacePage from '../pages/public/MarketplacePage.jsx';
 import AboutPage from '../pages/public/AboutPage.jsx';
 import ContactPage from '../pages/public/ContactPage.jsx';
@@ -39,7 +40,7 @@ export default function AppRoutes() {
     <Routes>
       <Route element={<PublicLayout />}>
         <Route index element={<HomePage />} />
-        <Route path="plans" element={<Navigate to="/#plans" replace />} />
+        <Route path="plans" element={<PlansPage />} />
         <Route path="marketplace" element={<MarketplacePage />} />
         <Route path="properties" element={<PropertyListPage />} />
         <Route path="properties/compare" element={<PropertyComparePage />} />

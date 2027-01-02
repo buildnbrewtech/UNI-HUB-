@@ -253,7 +253,6 @@ export default function DashboardLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [collapsedGroups, setCollapsedGroups] = useState({});
 
-  const isAdminPortal = isAnyAdmin(user);
   const sections = getSidebarSections(user);
   const roleSubtitle = primaryPersonaLabel(user);
   const notifPath = notificationsPathFor(user);
@@ -274,7 +273,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className={`workspace-app ${collapsed ? 'is-collapsed' : ''} ${isAdminPortal ? 'is-admin-portal' : ''}`}>
+    <div className={`workspace-app is-admin-portal ${collapsed ? 'is-collapsed' : ''}`}>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -313,25 +312,21 @@ export default function DashboardLayout() {
 
         <nav className="ws-nav">
           {sections.map((sec, idx) => {
-            const isGroupCollapsed = isAdminPortal && !collapsed && Boolean(collapsedGroups[sec.heading]);
+            const isGroupCollapsed = !collapsed && Boolean(collapsedGroups[sec.heading]);
             return (
               <div key={sec.heading} className="ws-nav-group">
                 {idx > 0 && <div className="ws-nav-divider" />}
-                {isAdminPortal ? (
-                  <button
-                    type="button"
-                    className="ws-nav-section ws-nav-section-toggle"
-                    aria-expanded={!isGroupCollapsed}
-                    onClick={() => toggleGroup(sec.heading)}
-                  >
-                    <span>{sec.heading}</span>
-                    <span className="ws-nav-chevron" aria-hidden="true">
-                      {isGroupCollapsed ? '▸' : '▾'}
-                    </span>
-                  </button>
-                ) : (
-                  <div className="ws-nav-section">{sec.heading}</div>
-                )}
+                <button
+                  type="button"
+                  className="ws-nav-section ws-nav-section-toggle"
+                  aria-expanded={!isGroupCollapsed}
+                  onClick={() => toggleGroup(sec.heading)}
+                >
+                  <span>{sec.heading}</span>
+                  <span className="ws-nav-chevron" aria-hidden="true">
+                    {isGroupCollapsed ? '▸' : '▾'}
+                  </span>
+                </button>
                 {!isGroupCollapsed &&
                   sec.items.map((item) => {
                     const IconComp = item.icon;

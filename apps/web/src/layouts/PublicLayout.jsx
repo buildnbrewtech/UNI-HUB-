@@ -49,7 +49,7 @@ export default function PublicLayout() {
               <Link to="/register">List Your Property</Link>
               <Link to="/register">Join as a Broker</Link>
               <Link to="/login">Provider Login</Link>
-              <a href="/#plans">Plans &amp; Pricing</a>
+              <Link to="/plans">Plans &amp; Pricing</Link>
             </div>
 
             <div className="footer-col">
