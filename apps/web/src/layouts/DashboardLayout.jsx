@@ -251,10 +251,16 @@ export default function DashboardLayout() {
   const [searchText, setSearchText] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+  const [collapsedGroups, setCollapsedGroups] = useState({});
 
+  const isAdminPortal = isAnyAdmin(user);
   const sections = getSidebarSections(user);
   const roleSubtitle = primaryPersonaLabel(user);
   const notifPath = notificationsPathFor(user);
+
+  const toggleGroup = (heading) => {
+    setCollapsedGroups((prev) => ({ ...prev, [heading]: !prev[heading] }));
+  };
 
   const handleQuickSearch = (e) => {
     e.preventDefault();
@@ -268,7 +274,7 @@ export default function DashboardLayout() {
   };
 
   return (
-    <div className={`workspace-app ${collapsed ? 'is-collapsed' : ''}`}>
+    <div className={`workspace-app ${collapsed ? 'is-collapsed' : ''} ${isAdminPortal ? 'is-admin-portal' : ''}`}>
       <a href="#main-content" className="skip-link">
         Skip to main content
       </a>
@@ -306,41 +312,59 @@ export default function DashboardLayout() {
         </div>
 
         <nav className="ws-nav">
-          {sections.map((sec, idx) => (
-            <div key={sec.heading}>
-              {idx > 0 && <div className="ws-nav-divider" />}
-              <div className="ws-nav-section">{sec.heading}</div>
-              {sec.items.map((item) => {
-                const IconComp = item.icon;
-                return (
-                  <NavLink
-                    key={`${item.to}-${item.label}`}
-                    to={item.to}
-                    end={Boolean(item.end)}
-                    title={collapsed ? item.label : undefined}
-                    className={({ isActive }) => {
-                      let active = isActive;
-                      if (item.exactQuery) {
-                        active = `${location.pathname}${location.search}` === item.to;
-                      } else if (item.exactPathOnly) {
-                        active =
-                          location.pathname === item.to &&
-                          !location.search.includes('tab=kyc') &&
-                          !location.search.includes('tab=preferences');
-                      }
-                      return `ws-nav-link ${active ? 'active' : ''}`;
-                    }}
-                    onClick={() => setMobileNavOpen(false)}
+          {sections.map((sec, idx) => {
+            const isGroupCollapsed = isAdminPortal && !collapsed && Boolean(collapsedGroups[sec.heading]);
+            return (
+              <div key={sec.heading} className="ws-nav-group">
+                {idx > 0 && <div className="ws-nav-divider" />}
+                {isAdminPortal ? (
+                  <button
+                    type="button"
+                    className="ws-nav-section ws-nav-section-toggle"
+                    aria-expanded={!isGroupCollapsed}
+                    onClick={() => toggleGroup(sec.heading)}
                   >
-                    <span className="ws-nav-icon">
-                      <IconComp size={18} />
+                    <span>{sec.heading}</span>
+                    <span className="ws-nav-chevron" aria-hidden="true">
+                      {isGroupCollapsed ? '▸' : '▾'}
                     </span>
-                    <span className="ws-nav-label">{item.label}</span>
-                  </NavLink>
-                );
-              })}
-            </div>
-          ))}
+                  </button>
+                ) : (
+                  <div className="ws-nav-section">{sec.heading}</div>
+                )}
+                {!isGroupCollapsed &&
+                  sec.items.map((item) => {
+                    const IconComp = item.icon;
+                    return (
+                      <NavLink
+                        key={`${item.to}-${item.label}`}
+                        to={item.to}
+                        end={Boolean(item.end)}
+                        title={collapsed ? item.label : undefined}
+                        className={({ isActive }) => {
+                          let active = isActive;
+                          if (item.exactQuery) {
+                            active = `${location.pathname}${location.search}` === item.to;
+                          } else if (item.exactPathOnly) {
+                            active =
+                              location.pathname === item.to &&
+                              !location.search.includes('tab=kyc') &&
+                              !location.search.includes('tab=preferences');
+                          }
+                          return `ws-nav-link ${active ? 'active' : ''}`;
+                        }}
+                        onClick={() => setMobileNavOpen(false)}
+                      >
+                        <span className="ws-nav-icon">
+                          <IconComp size={18} />
+                        </span>
+                        <span className="ws-nav-label">{item.label}</span>
+                      </NavLink>
+                    );
+                  })}
+              </div>
+            );
+          })}
         </nav>
 
         <div className="ws-sidebar-footer">

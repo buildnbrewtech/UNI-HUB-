@@ -5052,3 +5052,529 @@ button {
     display: none;
   }
 }
+
+/* ==========================================================================
+   ADMIN PORTAL — ENTERPRISE SaaS UI REDESIGN (Scoped Strictly to Admin)
+   Sidebar: #181916 | Active: #AD721F | Canvas: #FAF7EF | Surface: #FFFFFF
+   Typography: Plus Jakarta Sans | Secondary: #726A5F
+   ========================================================================== */
+
+.workspace-app.is-admin-portal {
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+  background: #FAF7EF;
+  color: #181916;
+}
+
+/* ---------- Dark Enterprise Sidebar (#181916) ---------- */
+.workspace-app.is-admin-portal .ws-sidebar {
+  background: #181916;
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  color: #FFFFFF;
+  box-shadow: 4px 0 24px rgba(0, 0, 0, 0.14);
+}
+
+.workspace-app.is-admin-portal .ws-sidebar .uh-brand-words strong,
+.workspace-app.is-admin-portal .ws-sidebar .uh-brand-words span,
+.workspace-app.is-admin-portal .ws-sidebar .uh-brand-words small {
+  color: #FFFFFF;
+}
+
+.workspace-app.is-admin-portal .ws-sidebar .ws-brand-link small {
+  color: rgba(239, 218, 182, 0.78);
+}
+
+.workspace-app.is-admin-portal .ws-collapse-btn,
+.workspace-app.is-admin-portal .ws-close-mobile {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #FFFFFF;
+}
+
+.workspace-app.is-admin-portal .ws-collapse-btn:hover,
+.workspace-app.is-admin-portal .ws-close-mobile:hover {
+  background: rgba(173, 114, 31, 0.28);
+  border-color: #AD721F;
+}
+
+.workspace-app.is-admin-portal .ws-nav {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(239, 218, 182, 0.24) transparent;
+  padding-right: 0.25rem;
+}
+
+.workspace-app.is-admin-portal .ws-nav::-webkit-scrollbar {
+  width: 5px;
+}
+
+.workspace-app.is-admin-portal .ws-nav::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.workspace-app.is-admin-portal .ws-nav::-webkit-scrollbar-thumb {
+  background: rgba(239, 218, 182, 0.22);
+  border-radius: 999px;
+}
+
+.workspace-app.is-admin-portal .ws-nav-divider {
+  background: rgba(255, 255, 255, 0.08);
+  margin: 0.5rem 0.35rem;
+}
+
+.workspace-app.is-admin-portal .ws-nav-section {
+  color: rgba(239, 218, 182, 0.72);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  padding: 0.55rem 0.75rem 0.28rem;
+}
+
+.ws-nav-section-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.ws-nav-section-toggle:hover {
+  color: #EFDAB6 !important;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.ws-nav-chevron {
+  font-size: 0.72rem;
+  opacity: 0.78;
+}
+
+.workspace-app.is-admin-portal .ws-nav-link {
+  color: rgba(255, 255, 255, 0.86) !important;
+  font-size: 0.855rem;
+  font-weight: 500;
+  padding: 0.56rem 0.78rem;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.workspace-app.is-admin-portal .ws-nav-link:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #FFFFFF !important;
+}
+
+.workspace-app.is-admin-portal .ws-nav-icon {
+  color: #E5B976;
+}
+
+.workspace-app.is-admin-portal .ws-nav-link:hover .ws-nav-icon {
+  color: #FFFFFF;
+}
+
+.workspace-app.is-admin-portal .ws-nav-link.active {
+  background: #AD721F;
+  color: #FFFFFF !important;
+  font-weight: 600;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 4px 12px rgba(173, 114, 31, 0.34);
+}
+
+.workspace-app.is-admin-portal .ws-nav-link.active .ws-nav-icon {
+  color: #FFFFFF;
+}
+
+.workspace-app.is-admin-portal .ws-sidebar-footer {
+  border-top-color: rgba(255, 255, 255, 0.09);
+}
+
+.workspace-app.is-admin-portal .ws-sidebar-footer .btn-outline {
+  background: transparent;
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.workspace-app.is-admin-portal .ws-sidebar-footer .btn-outline:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.38);
+}
+
+.workspace-app.is-admin-portal .ws-help-box {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: rgba(255, 255, 255, 0.09);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.workspace-app.is-admin-portal .ws-help-box strong {
+  color: #EFDAB6;
+}
+
+/* ---------- Topbar & Main Content Surface ---------- */
+.workspace-app.is-admin-portal .ws-topbar {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid #E6DFCF;
+  box-shadow: 0 1px 2px rgba(24, 25, 22, 0.03);
+}
+
+.workspace-app.is-admin-portal .ws-search-form {
+  background: #FAF7EF;
+  border-color: #E2DAC8;
+  border-radius: 9px;
+}
+
+.workspace-app.is-admin-portal .ws-search-form:focus-within {
+  border-color: #AD721F;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(173, 114, 31, 0.14);
+}
+
+.workspace-app.is-admin-portal .ws-body {
+  background: #FAF7EF;
+  padding: 1.5rem 1.75rem 2.75rem;
+}
+
+/* ---------- shadcn-Inspired Cards, Headers & Separators ---------- */
+.workspace-app.is-admin-portal .page-header {
+  padding-bottom: 1rem;
+  border-bottom: 1px solid #E6DFCF;
+  margin-bottom: 0.25rem;
+}
+
+.workspace-app.is-admin-portal .page-header h1 {
+  font-size: clamp(1.35rem, 2.2vw, 1.7rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #181916;
+  margin-bottom: 0.2rem;
+}
+
+.workspace-app.is-admin-portal .page-header p {
+  color: #726A5F !important;
+  font-size: 0.875rem;
+}
+
+.workspace-app.is-admin-portal .card {
+  background: #FFFFFF;
+  border: 1px solid #E6DFCF;
+  border-radius: 14px;
+  box-shadow: 0 1px 2px rgba(24, 25, 22, 0.04), 0 4px 14px rgba(24, 25, 22, 0.025);
+  padding: 1.35rem 1.45rem;
+}
+
+.workspace-app.is-admin-portal .card-subtle {
+  background: #FCF9F2;
+  border: 1px solid #E8E1D3;
+  border-radius: 11px;
+  padding: 1rem 1.1rem;
+}
+
+.workspace-app.is-admin-portal .text-muted,
+.workspace-app.is-admin-portal small {
+  color: #726A5F;
+}
+
+/* ---------- Enterprise Admin KPI Stat System ---------- */
+.admin-hero-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 1rem;
+}
+
+.admin-hero-kpi {
+  background: #FFFFFF;
+  border: 1px solid #E6DFCF;
+  border-radius: 14px;
+  padding: 1.15rem 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  box-shadow: 0 1px 2px rgba(24, 25, 22, 0.04);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, transform 0.16s ease;
+}
+
+.admin-hero-kpi:hover {
+  border-color: rgba(173, 114, 31, 0.45);
+  box-shadow: 0 8px 20px rgba(24, 25, 22, 0.06);
+  transform: translateY(-1px);
+}
+
+.admin-hero-kpi-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-hero-kpi-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #726A5F;
+  letter-spacing: 0.01em;
+}
+
+.admin-hero-kpi-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #F6ECDC;
+  color: #AD721F;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.admin-hero-kpi-value {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: #181916;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-hero-kpi-sub {
+  font-size: 0.76rem;
+  color: #726A5F;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.admin-bar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.admin-bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.admin-bar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+  color: #181916;
+}
+
+.admin-bar-meta span {
+  color: #726A5F;
+  font-weight: 600;
+}
+
+.admin-bar-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #EFE9DA;
+  overflow: hidden;
+}
+
+.admin-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #AD721F;
+  transition: width 0.35s ease;
+}
+
+.admin-bar-fill.is-success {
+  background: #53644D;
+}
+
+.admin-bar-fill.is-dark {
+  background: #181916;
+}
+
+.admin-bar-fill.is-muted {
+  background: #C9BFA9;
+}
+
+.admin-bar-fill.is-danger {
+  background: #B42318;
+}
+
+.workspace-app.is-admin-portal .admin-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 0.85rem;
+}
+
+.workspace-app.is-admin-portal .admin-stat-box {
+  background: #FFFFFF;
+  border: 1px solid #E6DFCF;
+  border-radius: 12px;
+  padding: 0.95rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.workspace-app.is-admin-portal .admin-stat-box:hover {
+  border-color: rgba(173, 114, 31, 0.42);
+  box-shadow: 0 4px 12px rgba(24, 25, 22, 0.05);
+}
+
+.workspace-app.is-admin-portal .admin-stat-box small {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #726A5F;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.workspace-app.is-admin-portal .admin-stat-box strong {
+  font-size: 1.38rem;
+  font-weight: 800;
+  color: #181916;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-section-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #726A5F;
+  margin: 0.25rem 0 0;
+}
+
+.admin-feed-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.62rem 0;
+  border-bottom: 1px solid #EFEAE0;
+  font-size: 0.86rem;
+}
+
+.admin-feed-row:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+/* ---------- Refined Tables, Toolbars, Forms & Controls ---------- */
+.workspace-app.is-admin-portal .table-panel {
+  background: #FFFFFF;
+  border: 1px solid #E6DFCF;
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 1px 2px rgba(24, 25, 22, 0.04);
+}
+
+.workspace-app.is-admin-portal .table-toolbar {
+  background: #FCF9F2;
+  border-bottom: 1px solid #E6DFCF;
+  padding: 0.9rem 1.15rem;
+}
+
+.workspace-app.is-admin-portal .table {
+  border-collapse: collapse;
+  width: 100%;
+  background: #FFFFFF;
+}
+
+.workspace-app.is-admin-portal .table th {
+  background: #FAF7EF;
+  color: #726A5F;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #E6DFCF;
+  white-space: nowrap;
+}
+
+.workspace-app.is-admin-portal .table td {
+  padding: 0.85rem 1rem;
+  border-bottom: 1px solid #F0EAE0;
+  font-size: 0.865rem;
+  color: #181916;
+  vertical-align: middle;
+}
+
+.workspace-app.is-admin-portal .table tbody tr:hover td {
+  background: #FCF8EE;
+}
+
+.workspace-app.is-admin-portal .table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.workspace-app.is-admin-portal input:not([type='checkbox']):not([type='radio']),
+.workspace-app.is-admin-portal select,
+.workspace-app.is-admin-portal textarea {
+  border: 1px solid #DCD4C2;
+  border-radius: 8px;
+  background: #FFFFFF;
+  color: #181916;
+  font-family: inherit;
+  font-size: 0.875rem;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.workspace-app.is-admin-portal input:not([type='checkbox']):not([type='radio']):focus,
+.workspace-app.is-admin-portal select:focus,
+.workspace-app.is-admin-portal textarea:focus {
+  outline: none;
+  border-color: #AD721F;
+  box-shadow: 0 0 0 3px rgba(173, 114, 31, 0.15);
+}
+
+.workspace-app.is-admin-portal .specs-strip {
+  border: 1px solid #EAE3D4;
+  background: #FAF7EF;
+  border-radius: 10px;
+}
+
+.workspace-app.is-admin-portal .badge {
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  padding: 0.24rem 0.62rem;
+}
+
+.workspace-app.is-admin-portal .chip {
+  border-radius: 999px;
+  border: 1px solid #DFD7C6;
+  background: #FAF7EF;
+  color: #181916;
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.32rem 0.7rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.workspace-app.is-admin-portal .chip.active {
+  background: #AD721F;
+  color: #FFFFFF;
+  border-color: #AD721F;
+}
+
+/* Polished enterprise modal backdrop & card */
+.workspace-app.is-admin-portal .modal-backdrop {
+  backdrop-filter: blur(4px);
+  background: rgba(24, 25, 22, 0.55);
+}
+
+@media (max-width: 768px) {
+  .workspace-app.is-admin-portal .ws-body {
+    padding: 1rem 0.85rem 2rem;
+  }
+
+  .workspace-app.is-admin-portal .card {
+    padding: 1rem 1.05rem;
+  }
+}

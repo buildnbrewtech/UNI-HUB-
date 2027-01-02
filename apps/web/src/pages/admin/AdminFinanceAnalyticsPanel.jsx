@@ -78,46 +78,80 @@ export function AdminFinanceAnalyticsPanel({ overview, financeSummary, setFinanc
         </div>
 
         {financeSummary && (
-          <div className="stack-tight">
-            <div className="specs-strip">
-              <div className="spec-cell">
-                <span>Gross Collections</span>
-                <strong>₹{financeSummary.grossCollectionsInr.toLocaleString('en-IN')}</strong>
+          <div className="stack">
+            <div className="admin-hero-kpi-grid">
+              <div className="admin-hero-kpi">
+                <span className="admin-hero-kpi-label">Gross Collections</span>
+                <div className="admin-hero-kpi-value">
+                  ₹{financeSummary.grossCollectionsInr.toLocaleString('en-IN')}
+                </div>
               </div>
-              <div className="spec-cell">
-                <span>Refunds</span>
-                <strong>₹{financeSummary.refundsInr.toLocaleString('en-IN')}</strong>
+              <div className="admin-hero-kpi">
+                <span className="admin-hero-kpi-label">Total Refunds</span>
+                <div className="admin-hero-kpi-value" style={{ color: 'var(--danger)' }}>
+                  ₹{financeSummary.refundsInr.toLocaleString('en-IN')}
+                </div>
               </div>
-              <div className="spec-cell">
-                <span>Net Collections</span>
-                <strong>₹{financeSummary.netCollectionsInr.toLocaleString('en-IN')}</strong>
+              <div className="admin-hero-kpi">
+                <span className="admin-hero-kpi-label">Net Collections</span>
+                <div className="admin-hero-kpi-value" style={{ color: 'var(--success)' }}>
+                  ₹{financeSummary.netCollectionsInr.toLocaleString('en-IN')}
+                </div>
               </div>
             </div>
 
             {financeSummary.bySource?.length > 0 && (
-              <div className="table-wrap">
-                <table className="table responsive-table">
-                  <thead>
-                    <tr>
-                      <th>Revenue Source</th>
-                      <th>Orders</th>
-                      <th>Gross (₹)</th>
-                      <th>Refunded (₹)</th>
-                      <th>Net (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {financeSummary.bySource.map((s) => (
-                      <tr key={s.purpose}>
-                        <td data-label="Source">{s.purpose}</td>
-                        <td data-label="Orders">{s.count}</td>
-                        <td data-label="Gross">₹{s.grossInr.toLocaleString('en-IN')}</td>
-                        <td data-label="Refunded">₹{s.refundedInr.toLocaleString('en-IN')}</td>
-                        <td data-label="Net">₹{s.netInr.toLocaleString('en-IN')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+              <div className="stack-tight">
+                <div className="admin-bar-list">
+                  {financeSummary.bySource.map((s) => {
+                    const maxGross = Math.max(1, ...financeSummary.bySource.map((x) => x.grossInr || 0));
+                    return (
+                      <div key={`bar-${s.purpose}`} className="admin-bar-row">
+                        <div className="admin-bar-meta">
+                          <span style={{ textTransform: 'capitalize' }}>
+                            {String(s.purpose).replace(/_/g, ' ')} ({s.count} orders)
+                          </span>
+                          <strong>₹{s.netInr.toLocaleString('en-IN')}</strong>
+                        </div>
+                        <div className="admin-bar-track">
+                          <div
+                            className="admin-bar-fill"
+                            style={{ width: `${Math.min(100, Math.round(((s.grossInr || 0) / maxGross) * 100))}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="table-panel">
+                  <div className="table-wrap">
+                    <table className="table responsive-table">
+                      <thead>
+                        <tr>
+                          <th>Revenue Source</th>
+                          <th>Orders</th>
+                          <th>Gross (₹)</th>
+                          <th>Refunded (₹)</th>
+                          <th>Net (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {financeSummary.bySource.map((s) => (
+                          <tr key={s.purpose}>
+                            <td data-label="Source" style={{ textTransform: 'capitalize' }}>
+                              <strong>{String(s.purpose).replace(/_/g, ' ')}</strong>
+                            </td>
+                            <td data-label="Orders">{s.count}</td>
+                            <td data-label="Gross">₹{s.grossInr.toLocaleString('en-IN')}</td>
+                            <td data-label="Refunded">₹{s.refundedInr.toLocaleString('en-IN')}</td>
+                            <td data-label="Net"><strong>₹{s.netInr.toLocaleString('en-IN')}</strong></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </div>
             )}
           </div>

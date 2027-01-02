@@ -216,8 +216,240 @@ export default function AdminDashboard() {
       {info && <div className="alert alert-success">{info}</div>}
       {!overview && !error && <Loader cards={2} text="Loading admin statistics…" />}
 
-      {tab === 'overview' && overview && (
+      {tab === 'overview' && overview && (() => {
+        const totalProps = Math.max(1, overview.propertyStatistics.totalProperties);
+        const totalProvs = Math.max(
+          1,
+          overview.providerStatistics.totalBrokers + overview.providerStatistics.totalOwners,
+        );
+        const totalSubs = Math.max(
+          1,
+          overview.businessStatistics.activeFreeSubscriptions +
+            overview.businessStatistics.activePremiumSubscriptions,
+        );
+        const grossPlusRefund = Math.max(
+          1,
+          overview.businessStatistics.totalSuccessfulCollectionsInr,
+        );
+        return (
             <div className="stack">
+              {/* Executive Hero KPI Row */}
+              <div className="admin-hero-kpi-grid">
+                <div className="admin-hero-kpi">
+                  <div className="admin-hero-kpi-top">
+                    <span className="admin-hero-kpi-label">Total Users</span>
+                    <span className="admin-hero-kpi-icon"><IconUsers size={18} /></span>
+                  </div>
+                  <div className="admin-hero-kpi-value">
+                    {overview.userStatistics.totalUsers.toLocaleString('en-IN')}
+                  </div>
+                  <div className="admin-hero-kpi-sub">
+                    <strong>{overview.userStatistics.newRegistrations}</strong> new in last 7 days ·{' '}
+                    {overview.userStatistics.activeUsers} active
+                  </div>
+                </div>
+
+                <div className="admin-hero-kpi">
+                  <div className="admin-hero-kpi-top">
+                    <span className="admin-hero-kpi-label">Verified Providers</span>
+                    <span className="admin-hero-kpi-icon"><IconShield size={18} /></span>
+                  </div>
+                  <div className="admin-hero-kpi-value">
+                    {overview.providerStatistics.verifiedProviders.toLocaleString('en-IN')}
+                  </div>
+                  <div className="admin-hero-kpi-sub">
+                    <strong>{overview.providerStatistics.pendingVerification}</strong> pending KYC ·{' '}
+                    {overview.providerStatistics.totalBrokers} brokers
+                  </div>
+                </div>
+
+                <div className="admin-hero-kpi">
+                  <div className="admin-hero-kpi-top">
+                    <span className="admin-hero-kpi-label">Active Listings</span>
+                    <span className="admin-hero-kpi-icon"><IconHome size={18} /></span>
+                  </div>
+                  <div className="admin-hero-kpi-value">
+                    {overview.propertyStatistics.activeListings.toLocaleString('en-IN')}
+                  </div>
+                  <div className="admin-hero-kpi-sub">
+                    <strong>{overview.propertyStatistics.pendingApprovals}</strong> awaiting approval ·{' '}
+                    {overview.propertyStatistics.projectsAndLayouts} layouts
+                  </div>
+                </div>
+
+                <div className="admin-hero-kpi">
+                  <div className="admin-hero-kpi-top">
+                    <span className="admin-hero-kpi-label">Total Collections</span>
+                    <span className="admin-hero-kpi-icon"><IconCreditCard size={18} /></span>
+                  </div>
+                  <div className="admin-hero-kpi-value">
+                    ₹{overview.businessStatistics.totalSuccessfulCollectionsInr.toLocaleString('en-IN')}
+                  </div>
+                  <div className="admin-hero-kpi-sub">
+                    <strong>{overview.businessStatistics.activePremiumSubscriptions}</strong> premium plans ·{' '}
+                    {overview.businessStatistics.refundsCount} refunds
+                  </div>
+                </div>
+              </div>
+
+              {/* Platform Distribution & Health Visuals */}
+              <div className="grid grid-2">
+                <div className="card stack-tight">
+                  <div className="row-between">
+                    <h3 style={{ margin: 0 }}>Listing &amp; Moderation Breakdown</h3>
+                    <span className="badge badge-draft">
+                      {overview.propertyStatistics.totalProperties} Total
+                    </span>
+                  </div>
+                  <div className="admin-bar-list">
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Active / Live Listings</span>
+                        <strong>{overview.propertyStatistics.activeListings}</strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-success"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.propertyStatistics.activeListings / totalProps) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Pending Approvals</span>
+                        <strong>{overview.propertyStatistics.pendingApprovals}</strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.propertyStatistics.pendingApprovals / totalProps) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Rejected Listings</span>
+                        <strong>{overview.propertyStatistics.rejectedListings}</strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-danger"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.propertyStatistics.rejectedListings / totalProps) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Buy vs Rent Mix</span>
+                        <strong>
+                          {overview.propertyStatistics.buyListings} /{' '}
+                          {overview.propertyStatistics.rentListings}
+                        </strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-dark"
+                          style={{
+                            width: `${Math.min(
+                              100,
+                              Math.round(
+                                (overview.propertyStatistics.buyListings /
+                                  Math.max(
+                                    1,
+                                    overview.propertyStatistics.buyListings +
+                                      overview.propertyStatistics.rentListings,
+                                  )) *
+                                  100,
+                              ),
+                            )}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="card stack-tight">
+                  <div className="row-between">
+                    <h3 style={{ margin: 0 }}>Verification &amp; Subscription Mix</h3>
+                    <span className="badge badge-approved">Property Active</span>
+                  </div>
+                  <div className="admin-bar-list">
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Verified Providers</span>
+                        <strong>
+                          {overview.providerStatistics.verifiedProviders} /{' '}
+                          {overview.providerStatistics.totalBrokers +
+                            overview.providerStatistics.totalOwners}
+                        </strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-success"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.providerStatistics.verifiedProviders / totalProvs) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Pending KYC Reviews</span>
+                        <strong>{overview.providerStatistics.pendingVerification}</strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.providerStatistics.pendingVerification / totalProvs) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Premium vs Free Subscriptions</span>
+                        <strong>
+                          {overview.businessStatistics.activePremiumSubscriptions} /{' '}
+                          {overview.businessStatistics.activeFreeSubscriptions}
+                        </strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-dark"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.businessStatistics.activePremiumSubscriptions / totalSubs) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="admin-bar-row">
+                      <div className="admin-bar-meta">
+                        <span>Refunds vs Collections</span>
+                        <strong>
+                          ₹{overview.businessStatistics.totalRefundedInr.toLocaleString('en-IN')}
+                        </strong>
+                      </div>
+                      <div className="admin-bar-track">
+                        <div
+                          className="admin-bar-fill is-danger"
+                          style={{
+                            width: `${Math.min(100, Math.round((overview.businessStatistics.totalRefundedInr / grossPlusRefund) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {/* Service-Ready Architecture Banner */}
               <div className="card stack-tight">
                 <div className="row-between">
@@ -232,7 +464,7 @@ export default function AdminDashboard() {
                         {svc.status === 'active' ? 'Active' : 'Planned (Future)'}
                       </strong>
                       {svc.status === 'active' && (
-                        <small>
+                        <small style={{ textTransform: 'none' }}>
                           {svc.activeListings} live · {svc.projectsAndLayouts} layouts
                         </small>
                       )}
@@ -243,7 +475,7 @@ export default function AdminDashboard() {
 
               {/* User Statistics */}
               <div className="stack-tight">
-                <h3 style={{ margin: 0 }}>User Statistics</h3>
+                <h3 className="admin-section-title">User Statistics</h3>
                 <div className="admin-stat-grid">
                   <div className="admin-stat-box">
                     <small>Total Users</small>
@@ -266,7 +498,7 @@ export default function AdminDashboard() {
 
               {/* Provider Statistics */}
               <div className="stack-tight">
-                <h3 style={{ margin: 0 }}>Provider Statistics (Brokers &amp; Owners)</h3>
+                <h3 className="admin-section-title">Provider Statistics (Brokers &amp; Owners)</h3>
                 <div className="admin-stat-grid">
                   <div className="admin-stat-box">
                     <small>Total Brokers</small>
@@ -293,7 +525,7 @@ export default function AdminDashboard() {
 
               {/* Property Statistics */}
               <div className="stack-tight">
-                <h3 style={{ margin: 0 }}>Property Statistics</h3>
+                <h3 className="admin-section-title">Property Statistics</h3>
                 <div className="admin-stat-grid">
                   <div className="admin-stat-box">
                     <small>Total Properties</small>
@@ -327,7 +559,7 @@ export default function AdminDashboard() {
 
               {/* Business Statistics */}
               <div className="stack-tight">
-                <h3 style={{ margin: 0 }}>Business &amp; Payment Statistics</h3>
+                <h3 className="admin-section-title">Business &amp; Payment Statistics</h3>
                 <div className="admin-stat-grid">
                   <div className="admin-stat-box">
                     <small>Active Free Plans</small>
@@ -368,7 +600,7 @@ export default function AdminDashboard() {
                     <p className="text-muted">No users yet.</p>
                   ) : (
                     overview.recentActivity.recentRegistrations.map((u) => (
-                      <div key={u._id} className="row-between" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.35rem' }}>
+                      <div key={u._id} className="admin-feed-row">
                         <span>
                           <strong>{u.name}</strong> <small className="text-muted">({u.roles.join(', ')})</small>
                         </span>
@@ -384,7 +616,7 @@ export default function AdminDashboard() {
                     <p className="text-muted">No properties yet.</p>
                   ) : (
                     overview.recentActivity.recentPropertySubmissions.map((p) => (
-                      <div key={p._id} className="row-between" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.35rem' }}>
+                      <div key={p._id} className="admin-feed-row">
                         <span>
                           <strong>{p.title}</strong> <small className="text-muted">({p.city})</small>
                         </span>
@@ -400,7 +632,7 @@ export default function AdminDashboard() {
                     <p className="text-muted">No verification submissions yet.</p>
                   ) : (
                     overview.recentActivity.recentProviderVerifications.map((v) => (
-                      <div key={v._id} className="row-between" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.35rem' }}>
+                      <div key={v._id} className="admin-feed-row">
                         <span>
                           <strong>{v.name}</strong> <small className="text-muted">({v.email})</small>
                         </span>
@@ -416,7 +648,7 @@ export default function AdminDashboard() {
                     <p className="text-muted">No audit entries yet.</p>
                   ) : (
                     overview.recentActivity.recentAdminActivities.slice(0, 5).map((a) => (
-                      <div key={a._id} className="row-between" style={{ borderBottom: '1px solid var(--border)', paddingBottom: '0.35rem' }}>
+                      <div key={a._id} className="admin-feed-row">
                         <span>
                           <code>{a.action}</code> · {a.summary}
                         </span>
@@ -426,7 +658,8 @@ export default function AdminDashboard() {
                 </div>
               </div>
             </div>
-          )}
+        );
+      })()}
 
           {tab === 'limits' && (
             <AdminPlansConfigPanel planConfigs={planConfigs} runAction={runAction} busyId={busyId} />
@@ -469,32 +702,40 @@ export default function AdminDashboard() {
           ) : allProperties.length === 0 ? (
             <EmptyState title="No properties in database" />
           ) : (
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Title</th>
-                  <th>Locality / City</th>
-                  <th>Type</th>
-                  <th>Price</th>
-                  <th>Status</th>
-                  <th>Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allProperties.map((p) => (
-                  <tr key={p.id}>
-                    <td data-label="Title"><strong>{p.title}</strong></td>
-                    <td data-label="Location">{p.locality}, {p.city}</td>
-                    <td data-label="Type">{p.type} · {p.listingType}</td>
-                    <td data-label="Price">{formatPrice(p.price, p.listingType)}</td>
-                    <td data-label="Status"><StatusBadge status={p.status} /></td>
-                    <td data-label="Action">
-                      <Link to={`/properties/${p.id}`} className="btn btn-sm btn-outline">View</Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="table-panel">
+              <div className="table-toolbar">
+                <strong>All Properties</strong>
+                <small className="text-muted">{allProperties.length} listings</small>
+              </div>
+              <div className="table-wrap">
+                <table className="table responsive-table">
+                  <thead>
+                    <tr>
+                      <th>Title</th>
+                      <th>Locality / City</th>
+                      <th>Type</th>
+                      <th>Price</th>
+                      <th>Status</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allProperties.map((p) => (
+                      <tr key={p.id}>
+                        <td data-label="Title"><strong>{p.title}</strong></td>
+                        <td data-label="Location">{p.locality}, {p.city}</td>
+                        <td data-label="Type">{p.type} · {p.listingType}</td>
+                        <td data-label="Price">{formatPrice(p.price, p.listingType)}</td>
+                        <td data-label="Status"><StatusBadge status={p.status} /></td>
+                        <td data-label="Action">
+                          <Link to={`/properties/${p.id}`} className="btn btn-sm btn-outline">View</Link>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
           )}
         </div>
       )}

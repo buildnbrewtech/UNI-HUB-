@@ -239,8 +239,13 @@ export function AdminStaffGovernancePanel({ staff, runAction, busyId }) {
         </div>
       </form>
 
-      <div className="table-wrap">
-        <table className="table responsive-table">
+      <div className="table-panel">
+        <div className="table-toolbar">
+          <strong>Admin Staff Accounts</strong>
+          <small className="text-muted">{(staff || []).length} staff</small>
+        </div>
+        <div className="table-wrap">
+          <table className="table responsive-table">
           <thead>
             <tr>
               <th>Name</th>
@@ -291,6 +296,7 @@ export function AdminStaffGovernancePanel({ staff, runAction, busyId }) {
             })}
           </tbody>
         </table>
+        </div>
       </div>
     </div>
   );
