@@ -549,7 +549,7 @@ export default function PropertyFormPage() {
               </small>
               <input
                 type="file"
-                accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                accept=".jpg,.jpeg,.jfif,.png,.webp,image/jpeg,image/png,image/webp"
                 multiple
                 disabled={Boolean(uploading)}
                 onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.PHOTO)}
@@ -589,18 +589,30 @@ export default function PropertyFormPage() {
             </div>
 
             <div className="card-subtle stack-tight">
-              <label style={{ fontWeight: 700 }}>2. Property Brochure (PDF · Max 10 MB)</label>
-              <small className="text-muted">Optional floor plan or brochure PDF.</small>
+              <label style={{ fontWeight: 700 }}>
+                2. Property Brochure / Floor Plan (PDF or Image · Max 10 MB)
+              </label>
+              <small className="text-muted">Optional floor plan or brochure PDF/image.</small>
               <input
                 type="file"
-                accept=".pdf,application/pdf"
+                accept=".pdf,.jpg,.jpeg,.jfif,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
                 disabled={Boolean(uploading)}
                 onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.BROCHURE)}
               />
               {brochure && (
                 <div className="chip-group">
                   <span className="chip">
-                    {brochure.originalName}
+                    {brochure.url ? (
+                      <a
+                        href={resolveApiUrl(brochure.url)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {brochure.originalName} ↗
+                      </a>
+                    ) : (
+                      brochure.originalName
+                    )}{' '}
                     <button type="button" className="link-btn" onClick={() => setBrochure(null)}>
                       ✕
                     </button>
@@ -619,7 +631,7 @@ export default function PropertyFormPage() {
               </small>
               <input
                 type="file"
-                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                accept=".pdf,.jpg,.jpeg,.jfif,.png,.webp"
                 multiple
                 disabled={Boolean(uploading)}
                 onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.OWNERSHIP_DOC)}

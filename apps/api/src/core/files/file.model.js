@@ -15,7 +15,7 @@ const fileAssetSchema = new mongoose.Schema(
     sizeBytes: { type: Number, required: true, min: 1 },
     provider: {
       type: String,
-      enum: ['cloudinary', 'cloudinary_staging', 'private_s3', 'private_local'],
+      enum: ['cloudinary', 'cloudinary_staging', 'local_staging', 'private_s3', 'private_local'],
       required: true,
     },
     storageKey: { type: String, required: true, select: false },

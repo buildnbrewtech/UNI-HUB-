@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import PlainLayoutSvg from './PlainLayoutSvg.jsx';
+import { plotMapApi } from './api.js';
 import {
   edgeLengthMeters,
   formatMeters,
@@ -110,13 +111,19 @@ export default function SatellitePlotMap({
   const lastCenterRef = useRef({ lat: null, lng: null });
   const hasFittedOnceRef = useRef(false);
 
-  const [tileMode, setTileMode] = useState('satellite');
+  const [tileMode, setTileMode] = useState('satellite'); // 'satellite' | 'street' | 'cad'
   const [visualStyle, setVisualStyle] = useState('cad'); // 'cad' | 'status'
   const [tileFailed, setTileFailed] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchMsg, setSearchMsg] = useState('');
+  const [searchResults, setSearchResults] = useState([]);
+  const [searchedPin, setSearchedPin] = useState(null);
+  const [appliedCenter, setAppliedCenter] = useState(() => ({
+    lat: isValidLatLng(center?.lat, center?.lng) ? Number(center.lat) : 21.1458,
+    lng: isValidLatLng(center?.lat, center?.lng) ? Number(center.lng) : 79.0882,
+  }));
   const [cardCollapsed, setCardCollapsed] = useState(false);
   const [cardHiddenForId, setCardHiddenForId] = useState('');
   const [hoverSnapInfo, setHoverSnapInfo] = useState(null);
@@ -147,6 +154,8 @@ export default function SatellitePlotMap({
       doubleClickZoom: !drawMode,
     });
 
+    L.control.scale({ metric: true, imperial: false, position: 'bottomleft' }).addTo(map);
+
     boundaryLayerRef.current = L.layerGroup().addTo(map);
     commonLayerRef.current = L.layerGroup().addTo(map);
     plotLayerRef.current = L.layerGroup().addTo(map);
@@ -169,7 +178,7 @@ export default function SatellitePlotMap({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Safe, debounced recenter when lat/lng props change (fixes TC-PLT-08 lag & crash on partial input).
+  // Safe, debounced recenter when lat/lng props change (never uses animate:true across large distances).
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !isValidLatLng(center?.lat, center?.lng)) return undefined;
@@ -179,30 +188,43 @@ export default function SatellitePlotMap({
     if (
       prev.lat !== null &&
       prev.lng !== null &&
-      Math.abs(prev.lat - nextLat) < 0.00001 &&
-      Math.abs(prev.lng - nextLng) < 0.00001
+      Math.abs(prev.lat - nextLat) < 0.000005 &&
+      Math.abs(prev.lng - nextLng) < 0.000005
     ) {
       return undefined;
     }
 
     const timer = setTimeout(() => {
-      if (!mapRef.current) return;
+      const activeMap = mapRef.current;
+      if (!activeMap || !isValidLatLng(nextLat, nextLng)) return;
       lastCenterRef.current = { lat: nextLat, lng: nextLng };
-      mapRef.current.setView([nextLat, nextLng], mapRef.current.getZoom(), { animate: true });
-    }, 350);
+      setAppliedCenter({ lat: nextLat, lng: nextLng });
+      try {
+        activeMap.stop();
+        activeMap.setView([nextLat, nextLng], activeMap.getZoom(), { animate: false });
+      } catch {
+        // Guard against any transient Leaflet projection or teardown race
+      }
+    }, 450);
 
     return () => clearTimeout(timer);
   }, [center?.lat, center?.lng]);
 
-  // Swap Satellite vs Street tile layer.
+  // Swap Satellite vs Street vs 2D CAD Blueprint canvas mode.
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
 
     if (tileLayerRef.current) {
       map.removeLayer(tileLayerRef.current);
+      tileLayerRef.current = null;
     }
     setTileFailed(false);
+
+    if (tileMode === 'cad') {
+      // Clean 2D architectural CAD blueprint canvas — no raster tiles loaded.
+      return;
+    }
 
     const url =
       tileMode === 'satellite'
@@ -262,10 +284,14 @@ export default function SatellitePlotMap({
     const onClick = (e) => {
       if (!drawMode) return;
       if (drawMode === 'pick_center') {
-        onPickCenter?.({
+        const picked = {
           lat: roundCoord(e.latlng.lat),
           lng: roundCoord(e.latlng.lng),
-        });
+        };
+        lastCenterRef.current = picked;
+        setAppliedCenter(picked);
+        setSearchedPin(null);
+        onPickCenter?.(picked);
         return;
       }
       const res = computeSnapped(e.latlng);
@@ -308,7 +334,7 @@ export default function SatellitePlotMap({
         const prev = draftVertices[draftVertices.length - 1];
         const segMeters = edgeLengthMeters(prev, res.point);
         L.polyline([[prev[1], prev[0]], curLatLng], {
-          color: '#FFFFFF',
+          color: tileMode === 'cad' ? '#181916' : '#FFFFFF',
           weight: 2,
           dashArray: '5 5',
           interactive: false,
@@ -343,6 +369,7 @@ export default function SatellitePlotMap({
     drawGeometryType,
     draftVertices,
     snapEnabled,
+    tileMode,
     plots,
     projectBoundary,
     commonAreas,
@@ -368,11 +395,15 @@ export default function SatellitePlotMap({
     }
     if (allBounds.length > 0) {
       const combined = allBounds.reduce((acc, b) => acc.extend(b), allBounds[0]);
-      map.fitBounds(combined, { padding: [36, 36], maxZoom: 20 });
-    } else if (isValidLatLng(center?.lat, center?.lng)) {
-      map.setView([Number(center.lat), Number(center.lng)], 17);
+      map.stop();
+      map.fitBounds(combined, { padding: [36, 36], maxZoom: 20, animate: false });
+    } else if (isValidLatLng(appliedCenter.lat, appliedCenter.lng)) {
+      map.stop();
+      map.setView([Number(appliedCenter.lat), Number(appliedCenter.lng)], 17, { animate: false });
     }
   };
+
+  const effectiveStyle = tileMode === 'cad' && visualStyle !== 'status' ? 'cad' : visualStyle;
 
   // Render Project Boundary (crisp outline behind plots).
   useEffect(() => {
@@ -381,21 +412,22 @@ export default function SatellitePlotMap({
     layer.clearLayers();
     if (!projectBoundary?.coordinates?.length) return;
 
+    const isCadCanvas = tileMode === 'cad';
     const geo = L.geoJSON(
       { type: 'Feature', geometry: projectBoundary },
       {
         style: {
-          color: visualStyle === 'cad' ? '#181916' : '#AD721F',
-          weight: visualStyle === 'cad' ? 2 : 3,
-          dashArray: visualStyle === 'cad' ? '6 4' : '8 5',
-          fillColor: visualStyle === 'cad' ? '#2B2E32' : '#EFDAB6',
-          fillOpacity: visualStyle === 'cad' ? 0.16 : 0.12,
+          color: isCadCanvas || effectiveStyle === 'cad' ? '#181916' : '#AD721F',
+          weight: isCadCanvas ? 2.5 : effectiveStyle === 'cad' ? 2 : 3,
+          dashArray: isCadCanvas ? '8 4' : effectiveStyle === 'cad' ? '6 4' : '8 5',
+          fillColor: isCadCanvas ? '#EFECE3' : effectiveStyle === 'cad' ? '#2B2E32' : '#EFDAB6',
+          fillOpacity: isCadCanvas ? 0.35 : effectiveStyle === 'cad' ? 0.16 : 0.12,
         },
       },
     );
     geo.bindTooltip('Project Boundary', { sticky: true });
     geo.addTo(layer);
-  }, [projectBoundary, visualStyle]);
+  }, [projectBoundary, effectiveStyle, tileMode]);
 
   // Render Common Areas (asphalt roads with rotated white labels, green parks, blue amenity zones).
   useEffect(() => {
@@ -407,16 +439,16 @@ export default function SatellitePlotMap({
       const style = CAD_COMMON_AREA_STYLE[area.type] || CAD_COMMON_AREA_STYLE.common_space;
       if (area.geometryType === 'Point' && Array.isArray(area.coordinates)) {
         const [lng, lat] = area.coordinates;
-        const marker = L.circleMarker([Number(lat), Number(lng)], {
-          radius: 8,
-          ...style,
-        });
-        marker.bindTooltip(area.label || area.type, {
-          permanent: true,
-          direction: 'top',
-          className: 'plot-road-label-tooltip',
-        });
-        marker.addTo(layer);
+        if (!isValidLatLng(lat, lng)) continue;
+        const labelTxt = escapeHtml(area.label || area.type);
+        L.marker([Number(lat), Number(lng)], {
+          interactive: false,
+          icon: L.divIcon({
+            className: 'cad-zone-label-wrap',
+            html: `<div class="cad-pin-badge"><span></span><small>${labelTxt}</small></div>`,
+            iconSize: [0, 0],
+          }),
+        }).addTo(layer);
       } else if (area.geometryType === 'LineString' && Array.isArray(area.coordinates)) {
         const geo = L.geoJSON(
           { type: 'Feature', geometry: { type: 'LineString', coordinates: area.coordinates } },
@@ -472,7 +504,7 @@ export default function SatellitePlotMap({
 
     layer.clearLayers();
     dimLayer.clearLayers();
-    const palette = visualStyle === 'cad' ? CAD_PLOT_STYLE : PLOT_STATUS_STYLE;
+    const palette = effectiveStyle === 'cad' ? CAD_PLOT_STYLE : PLOT_STATUS_STYLE;
     const bounds = [];
 
     for (const p of plots || []) {
@@ -492,16 +524,16 @@ export default function SatellitePlotMap({
         {
           style: isSelected
             ? {
-                color: '#FFFFFF',
+                color: tileMode === 'cad' ? '#181916' : '#FFFFFF',
                 weight: 3.5,
                 fillColor: '#9B2FAE',
                 fillOpacity: 0.88,
               }
             : {
-                color: baseStyle.color,
-                weight: visualStyle === 'cad' ? 1.25 : 2,
+                color: tileMode === 'cad' && effectiveStyle === 'cad' ? '#2C2A25' : baseStyle.color,
+                weight: tileMode === 'cad' ? 1.8 : effectiveStyle === 'cad' ? 1.25 : 2,
                 fillColor: baseStyle.fillColor,
-                fillOpacity: baseStyle.fillOpacity,
+                fillOpacity: tileMode === 'cad' ? 0.96 : baseStyle.fillOpacity,
               },
         },
       );
@@ -548,11 +580,14 @@ export default function SatellitePlotMap({
             }).addTo(dimLayer);
           }
         } else {
+          const calc = polygonAreaMetrics(ring);
+          const displaySqFt = p.sizeSqFt > 0 ? Number(p.sizeSqFt) : calc.sqFt;
+          const dimsText = p.dimensions || '';
           L.marker([centroid[1], centroid[0]], {
             interactive: false,
             icon: L.divIcon({
               className: 'cad-plot-label-wrap',
-              html: `<span class="cad-plot-num ${visualStyle === 'status' ? 'is-dark-bg' : ''}">${escapeHtml(p.plotNumber)}</span>`,
+              html: `<span class="cad-plot-num ${effectiveStyle === 'status' ? 'is-dark-bg' : ''}">${escapeHtml(p.plotNumber)}${tileMode === 'cad' ? `<small class="cad-plot-sub">${dimsText ? escapeHtml(dimsText) : `${Math.round(displaySqFt)} ft²`}</small>` : ''}</span>`,
               iconSize: [0, 0],
             }),
           }).addTo(layer);
@@ -566,9 +601,9 @@ export default function SatellitePlotMap({
     if (bounds.length > 0 && !drawMode && !hasFittedOnceRef.current) {
       hasFittedOnceRef.current = true;
       const combined = bounds.reduce((acc, b) => acc.extend(b), bounds[0]);
-      map.fitBounds(combined, { padding: [36, 36], maxZoom: 20 });
+      map.fitBounds(combined, { padding: [36, 36], maxZoom: 20, animate: false });
     }
-  }, [plots, selectedPlotId, onSelectPlot, drawMode, visualStyle, editingPlotId]);
+  }, [plots, selectedPlotId, onSelectPlot, drawMode, effectiveStyle, tileMode, editingPlotId]);
 
   // Render active draft / editing polygon with DRAGGABLE corner handles + live edge lengths.
   useEffect(() => {
@@ -577,16 +612,24 @@ export default function SatellitePlotMap({
     if (!map || !layer) return;
     layer.clearLayers();
 
-    if (drawMode === 'pick_center' && isValidLatLng(center?.lat, center?.lng)) {
-      L.circleMarker([Number(center.lat), Number(center.lng)], {
-        radius: 9,
-        color: '#181916',
-        fillColor: '#AD721F',
-        fillOpacity: 0.95,
-        weight: 2.5,
-      })
-        .bindTooltip('Project Center Pin', { permanent: true, direction: 'top' })
-        .addTo(layer);
+    if (drawMode === 'pick_center' && isValidLatLng(appliedCenter?.lat, appliedCenter?.lng)) {
+      L.marker([Number(appliedCenter.lat), Number(appliedCenter.lng)], {
+        interactive: false,
+        icon: L.divIcon({
+          className: 'cad-zone-label-wrap',
+          html: `<div class="cad-pin-badge"><span></span><small>Project Center Pin</small></div>`,
+          iconSize: [0, 0],
+        }),
+      }).addTo(layer);
+    } else if (searchedPin && isValidLatLng(searchedPin.lat, searchedPin.lng)) {
+      L.marker([Number(searchedPin.lat), Number(searchedPin.lng)], {
+        interactive: false,
+        icon: L.divIcon({
+          className: 'cad-zone-label-wrap',
+          html: `<div class="cad-pin-badge"><span></span><small>${escapeHtml(String(searchedPin.label || 'Searched Location').slice(0, 34))}</small></div>`,
+          iconSize: [0, 0],
+        }),
+      }).addTo(layer);
     }
 
     if (!draftVertices.length) return;
@@ -597,7 +640,7 @@ export default function SatellitePlotMap({
       L.polyline(latLngs, { color: '#FFFFFF', weight: 2, dashArray: '6 4' }).addTo(layer);
     } else if (latLngs.length >= 3) {
       L.polygon(latLngs, {
-        color: drawMode === 'boundary' ? '#AD721F' : '#FFFFFF',
+        color: drawMode === 'boundary' ? '#AD721F' : tileMode === 'cad' ? '#181916' : '#FFFFFF',
         weight: 2.5,
         fillColor: drawMode === 'boundary' ? '#EFDAB6' : '#9B2FAE',
         fillOpacity: drawMode === 'boundary' ? 0.25 : 0.45,
@@ -695,8 +738,10 @@ export default function SatellitePlotMap({
     draftVertices,
     drawMode,
     drawGeometryType,
-    center?.lat,
-    center?.lng,
+    tileMode,
+    appliedCenter?.lat,
+    appliedCenter?.lng,
+    searchedPin,
     onUpdateDraftVertices,
     onCloseDraftPolygon,
     snapEnabled,
@@ -706,31 +751,60 @@ export default function SatellitePlotMap({
     editingPlotId,
   ]);
 
+  const applySearchedLocation = (item) => {
+    if (!item) return;
+    const lat = roundCoord(Number(item.lat));
+    const lng = roundCoord(Number(item.lng));
+    if (!isValidLatLng(lat, lng)) return;
+    lastCenterRef.current = { lat, lng };
+    setAppliedCenter({ lat, lng });
+    setSearchedPin({ lat, lng, label: item.label || `${lat}, ${lng}` });
+    if (mapRef.current) {
+      mapRef.current.stop();
+      mapRef.current.setView([lat, lng], 17, { animate: false });
+    }
+    if (drawMode === 'pick_center') {
+      onPickCenter?.({ lat, lng });
+    }
+    setSearchMsg(`Centered on: ${String(item.label || `${lat}, ${lng}`).slice(0, 75)}`);
+  };
+
   const handleGeoSearch = async (e) => {
-    e.preventDefault();
+    if (e) {
+      e.preventDefault?.();
+      e.stopPropagation?.();
+    }
     const q = searchQuery.trim();
-    if (!q) return;
+    if (!q) {
+      setSearchMsg('Enter a locality, city, address, or "lat, lng" coordinates.');
+      return;
+    }
     setSearching(true);
     setSearchMsg('');
+    setSearchResults([]);
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`,
-      );
-      const data = await res.json();
-      if (!Array.isArray(data) || data.length === 0) {
-        setSearchMsg('Location not found. Try a broader city or area name.');
+      // Instant client-side "lat, lng" coordinate support
+      const coordMatch = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+      if (coordMatch && isValidLatLng(coordMatch[1], coordMatch[2])) {
+        const direct = {
+          label: `GPS Pin (${roundCoord(coordMatch[1])}, ${roundCoord(coordMatch[2])})`,
+          lat: roundCoord(coordMatch[1]),
+          lng: roundCoord(coordMatch[2]),
+        };
+        applySearchedLocation(direct);
         return;
       }
-      const lat = roundCoord(Number(data[0].lat));
-      const lng = roundCoord(Number(data[0].lon));
-      lastCenterRef.current = { lat, lng };
-      mapRef.current?.setView([lat, lng], 17);
-      if (drawMode === 'pick_center') {
-        onPickCenter?.({ lat, lng });
+
+      const res = await plotMapApi.geocode(q);
+      const list = Array.isArray(res?.results) ? res.results : [];
+      if (list.length === 0) {
+        setSearchMsg('Location not found. Try a broader locality/city name or paste "lat, lng".');
+        return;
       }
-      setSearchMsg(`Centered on: ${data[0].display_name.slice(0, 70)}`);
-    } catch {
-      setSearchMsg('Location search unavailable offline. Enter coordinates manually.');
+      setSearchResults(list);
+      applySearchedLocation(list[0]);
+    } catch (err) {
+      setSearchMsg(err?.message || 'Location search unavailable. Enter coordinates manually.');
     } finally {
       setSearching(false);
     }
@@ -771,19 +845,66 @@ export default function SatellitePlotMap({
       }
     >
       {(showSearch || drawMode) && (
-        <form onSubmit={handleGeoSearch} className="row-actions" style={{ flexWrap: 'wrap' }}>
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search locality, city, or address (e.g. Wardha Road, Nagpur)…"
-            style={{ flex: 1, minWidth: '200px' }}
-          />
-          <button type="submit" className="btn btn-sm btn-outline" disabled={searching}>
-            {searching ? 'Searching…' : 'Search Location'}
-          </button>
-          {searchMsg && <small className="text-muted">{searchMsg}</small>}
-        </form>
+        <div className="stack-tight" role="search" aria-label="Search map location">
+          <div className="row-actions" style={{ flexWrap: 'wrap' }}>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  handleGeoSearch(e);
+                }
+              }}
+              placeholder="Search locality, city, address, or lat, lng (e.g. Wardha Road, Nagpur)…"
+              style={{ flex: 1, minWidth: '200px' }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-outline"
+              disabled={searching}
+              onClick={handleGeoSearch}
+            >
+              {searching ? 'Searching…' : 'Search Location'}
+            </button>
+            {searchedPin && drawMode !== 'pick_center' && onPickCenter && (
+              <button
+                type="button"
+                className="btn btn-sm btn-outline"
+                onClick={() => {
+                  onPickCenter({ lat: searchedPin.lat, lng: searchedPin.lng });
+                  setSearchMsg(`Project center updated to ${searchedPin.lat}, ${searchedPin.lng}`);
+                }}
+              >
+                Set as Project Center
+              </button>
+            )}
+            {searchMsg && <small className="text-muted">{searchMsg}</small>}
+          </div>
+          {searchResults.length > 1 && (
+            <div className="chip-group" style={{ flexWrap: 'wrap' }}>
+              {searchResults.map((item, idx) => (
+                <button
+                  key={`${item.lat}-${item.lng}-${idx}`}
+                  type="button"
+                  className={`chip-btn ${
+                    searchedPin &&
+                    Math.abs(searchedPin.lat - item.lat) < 0.00001 &&
+                    Math.abs(searchedPin.lng - item.lng) < 0.00001
+                      ? 'active'
+                      : ''
+                  }`}
+                  style={{ fontSize: '0.72rem' }}
+                  onClick={() => applySearchedLocation(item)}
+                >
+                  {String(item.label).split(',').slice(0, 2).join(', ')}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
       )}
 
       <div className="row-between" style={{ flexWrap: 'wrap', gap: '0.5rem' }}>
@@ -805,11 +926,26 @@ export default function SatellitePlotMap({
           {showCadToggle && (
             <button
               type="button"
-              className={`chip-btn ${visualStyle === 'cad' ? 'active' : ''}`}
-              onClick={() => setVisualStyle((v) => (v === 'cad' ? 'status' : 'cad'))}
-              title="Switch between CAD layout overlay and status color heatmap"
+              className={`chip-btn ${tileMode === 'cad' ? 'active' : ''}`}
+              onClick={() => {
+                setTileMode('cad');
+                if ((plots?.length || 0) > 0 || projectBoundary?.coordinates?.[0]?.length >= 3) {
+                  setTimeout(() => fitToAll(), 40);
+                }
+              }}
+              title="Switch to clean 2D architectural CAD blueprint view"
             >
-              {visualStyle === 'cad' ? 'CAD Layout' : 'Status Colors'}
+              CAD Layout
+            </button>
+          )}
+          {showCadToggle && (plots?.length || 0) > 0 && (
+            <button
+              type="button"
+              className={`chip-btn ${visualStyle === 'status' ? 'active' : ''}`}
+              onClick={() => setVisualStyle((v) => (v === 'status' ? 'cad' : 'status'))}
+              title="Toggle availability status color heatmap on plots"
+            >
+              Status Colors
             </button>
           )}
           <button
@@ -830,24 +966,24 @@ export default function SatellitePlotMap({
           )}
         </div>
         <div className="row-actions" style={{ flexWrap: 'wrap', gap: '0.55rem', fontSize: '0.76rem' }}>
-          <span><span className="legend-dot" style={{ background: visualStyle === 'cad' ? '#EFECE3' : '#2E7D32', border: '1px solid #554E45' }} /> Available</span>
-          <span><span className="legend-dot" style={{ background: visualStyle === 'cad' ? '#C9CAC7' : '#1565C0' }} /> Booked</span>
-          <span><span className="legend-dot" style={{ background: visualStyle === 'cad' ? '#EDD3A4' : '#AD721F' }} /> On Hold</span>
-          <span><span className="legend-dot" style={{ background: visualStyle === 'cad' ? '#A3A3A0' : '#C62828' }} /> Sold</span>
+          <span><span className="legend-dot" style={{ background: effectiveStyle === 'cad' ? '#EFECE3' : '#2E7D32', border: '1px solid #554E45' }} /> Available</span>
+          <span><span className="legend-dot" style={{ background: effectiveStyle === 'cad' ? '#C9CAC7' : '#1565C0' }} /> Booked</span>
+          <span><span className="legend-dot" style={{ background: effectiveStyle === 'cad' ? '#EDD3A4' : '#AD721F' }} /> On Hold</span>
+          <span><span className="legend-dot" style={{ background: effectiveStyle === 'cad' ? '#A3A3A0' : '#C62828' }} /> Sold</span>
           <span><span className="legend-dot" style={{ background: '#6BA143' }} /> Open Space</span>
           <span><span className="legend-dot" style={{ background: '#2980D9' }} /> Amenity</span>
         </div>
       </div>
 
-      {tileFailed && (
+      {tileFailed && tileMode !== 'cad' && (
         <div className="alert alert-info">
-          Satellite tiles could not load in this environment — interactive GeoJSON polygons remain
-          active, with plain layout fallback below.
+          Map tiles could not load in this environment — switch to <strong>CAD Layout</strong> or
+          use the interactive polygons below.
         </div>
       )}
 
       <div
-        className="cad-map-stage"
+        className={`cad-map-stage ${tileMode === 'cad' ? 'is-cad-mode' : ''}`}
         style={{
           height: isFullscreen ? 'calc(100vh - 145px)' : height,
         }}
@@ -860,6 +996,13 @@ export default function SatellitePlotMap({
             cursor: drawMode ? 'crosshair' : 'grab',
           }}
         />
+
+        {tileMode === 'cad' && (
+          <div className="cad-blueprint-compass" aria-hidden="true">
+            <strong>N ↑</strong>
+            <small>2D CAD Blueprint</small>
+          </div>
+        )}
 
         {/* Top-Left Project Badge & Filters pill (matches reference screenshot) */}
         {(projectBadge || quickActions?.onToggleFilters) && (
@@ -994,7 +1137,7 @@ export default function SatellitePlotMap({
         </div>
       </div>
 
-      {tileFailed && plots.length > 0 && (
+      {tileFailed && tileMode !== 'cad' && plots.length > 0 && (
         <PlainLayoutSvg
           plots={plots}
           selectedPlotId={selectedPlotId}

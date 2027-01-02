@@ -101,7 +101,15 @@ export function validateLayoutRequest(input = {}) {
     errors.exactAddress = 'Exact site address is required (kept private until paid unlock)';
   }
 
-  if (!input.coordinates || input.coordinates.lat == null || input.coordinates.lng == null) {
+  if (
+    !input.coordinates ||
+    input.coordinates.lat == null ||
+    input.coordinates.lng == null ||
+    typeof input.coordinates.lat === 'boolean' ||
+    typeof input.coordinates.lng === 'boolean' ||
+    String(input.coordinates.lat).trim() === '' ||
+    String(input.coordinates.lng).trim() === ''
+  ) {
     errors.coordinates = 'Site center latitude and longitude are required for satellite plot drawing';
   } else {
     const lat = Number(input.coordinates.lat);

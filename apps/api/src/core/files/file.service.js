@@ -11,6 +11,8 @@ import { privateStorageAdapter } from './privateStorage.adapter.js';
 const isAdmin = (user) => hasAdminScope(user, 'operations');
 const isUploader = (user, fileDoc) =>
   Boolean(user) && String(fileDoc.uploader?._id ?? fileDoc.uploader) === user.id;
+const isCloudinaryProvider = (provider) =>
+  provider === 'cloudinary' || provider === 'cloudinary_staging' || provider === 'local_staging';
 
 function signPrivateLink(fileId, userId, expiresMs) {
   return crypto
@@ -202,10 +204,9 @@ export const filesService = {
       throw ApiError.forbidden('Invalid signed document link');
     }
 
-    const buffer =
-      fileDoc.provider === 'cloudinary' || fileDoc.provider === 'cloudinary_staging'
-        ? await cloudinaryAdapter.readBuffer(fileDoc)
-        : await privateStorageAdapter.readBuffer(fileDoc);
+    const buffer = isCloudinaryProvider(fileDoc.provider)
+      ? await cloudinaryAdapter.readBuffer(fileDoc)
+      : await privateStorageAdapter.readBuffer(fileDoc);
 
     return {
       buffer,
@@ -221,7 +222,7 @@ export const filesService = {
       throw ApiError.forbidden('You do not have permission to delete this file');
     }
 
-    if (fileDoc.provider === 'cloudinary' || fileDoc.provider === 'cloudinary_staging') {
+    if (isCloudinaryProvider(fileDoc.provider)) {
       await cloudinaryAdapter.deleteAsset(fileDoc);
     }
 

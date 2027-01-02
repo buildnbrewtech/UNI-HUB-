@@ -302,6 +302,7 @@ export default function PropertyDetailPage() {
             <div className="gallery-hero">
               {activePhoto ? (
                 <img
+                  key={activePhoto.id}
                   src={resolveApiUrl(activePhoto.url)}
                   alt={`${property.title} — photo ${activePhotoIdx + 1}`}
                   decoding="async"
@@ -421,20 +422,28 @@ export default function PropertyDetailPage() {
           </section>
 
           {property.brochure && (
-            <div className="card row-between">
+            <div className="card row-between" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
               <div>
-                <strong>Reviewed Property Brochure (PDF)</strong>
+                <strong>
+                  {property.brochure.mimeType === 'application/pdf'
+                    ? 'Property Brochure / Floor Plan (PDF)'
+                    : 'Property Brochure / Floor Plan'}
+                </strong>
                 <p className="text-muted" style={{ margin: 0, fontSize: 'var(--text-xs)' }}>
                   {property.brochure.originalName}
+                  {property.brochure.moderationStatus &&
+                  property.brochure.moderationStatus !== 'approved'
+                    ? ` · ${property.brochure.moderationStatus}`
+                    : ''}
                 </p>
               </div>
               <a
-                href={property.brochure.url}
+                href={resolveApiUrl(property.brochure.url)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="btn btn-brand-outline btn-sm"
               >
-                Download PDF Brochure ↗
+                View / Download Brochure ↗
               </a>
             </div>
           )}
@@ -683,12 +692,14 @@ export default function PropertyDetailPage() {
                 </div>
               )}
             </section>
-          ) : property.exactAddress ? (
+          ) : isOwnerView || property.exactAddress || property.ownershipDocs?.length > 0 ? (
             <section className="card stack-tight">
               <h3>Private Seller / Admin Record</h3>
-              <p style={{ margin: 0 }}>
-                <strong>Exact Address (hidden from public):</strong> {property.exactAddress}
-              </p>
+              {property.exactAddress && (
+                <p style={{ margin: 0 }}>
+                  <strong>Exact Address (hidden from public):</strong> {property.exactAddress}
+                </p>
+              )}
               {property.coordinates && (
                 <p className="text-muted" style={{ margin: 0 }}>
                   Coordinates: {property.coordinates.lat}, {property.coordinates.lng}

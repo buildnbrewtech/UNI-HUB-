@@ -37,12 +37,22 @@ export function resolveApiUrl(rawUrl) {
 
 /**
  * Opens an authenticated private document via fetch + Blob URL so cookies and headers work
- * reliably across separate frontend/backend domains (falls back to full backend URL tab).
+ * reliably across separate frontend/backend domains without popup-blocker or blank-tab failures.
  */
 export async function openPrivateFileUrl(rawUrl) {
   const fullUrl = resolveApiUrl(rawUrl);
   if (!fullUrl) return;
-  const popup = window.open('', '_blank', 'noopener,noreferrer');
+  // NOTE: Do NOT pass 'noopener' in windowFeatures here — per HTML5 spec, 'noopener' forces
+  // window.open() to return null while opening an orphan about:blank tab. Instead, clear
+  // popup.opener manually so we keep the WindowProxy handle to load the fetched Blob URL.
+  const popup = typeof window !== 'undefined' ? window.open('', '_blank') : null;
+  if (popup) {
+    try {
+      popup.opener = null;
+    } catch {
+      // ignore cross-context opener assignment errors
+    }
+  }
   try {
     const res = await fetch(fullUrl, {
       method: 'GET',
@@ -50,20 +60,28 @@ export async function openPrivateFileUrl(rawUrl) {
     });
     if (!res.ok) {
       const payload = await res.json().catch(() => null);
-      if (popup) popup.close();
+      if (popup && !popup.closed) popup.close();
       throw new ApiRequestError(
         res.status,
         payload?.message || `Could not open document (${res.status})`,
       );
     }
-    const blob = await res.blob();
+    const rawBlob = await res.blob();
+    const contentType = res.headers.get('content-type') || rawBlob.type || 'application/octet-stream';
+    const blob = rawBlob.type ? rawBlob : new Blob([rawBlob], { type: contentType });
     const objectUrl = URL.createObjectURL(blob);
-    if (popup) {
-      popup.location.href = objectUrl;
-    } else {
-      window.open(objectUrl, '_blank', 'noopener,noreferrer');
+    if (popup && !popup.closed) {
+      popup.location.replace(objectUrl);
+    } else if (typeof document !== 'undefined') {
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
     }
-    setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 120_000);
   } catch (err) {
     if (popup && !popup.closed) popup.close();
     throw err;

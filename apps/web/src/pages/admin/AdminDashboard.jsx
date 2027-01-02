@@ -784,27 +784,53 @@ export default function AdminDashboard() {
                 </div>
               )}
 
-              <div className="row-actions">
+              <div className="row-actions" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
                 {p.photos?.map((ph) => (
-                  <span key={ph.id} className="chip">
+                  <div
+                    key={ph.id}
+                    className="card-subtle stack-tight"
+                    style={{ padding: '0.35rem', width: '132px' }}
+                  >
                     <a href={resolveApiUrl(ph.url)} target="_blank" rel="noopener noreferrer">
-                      Photo: {ph.originalName}
-                    </a>{' '}
-                    ({ph.moderationStatus})
+                      <img
+                        src={resolveApiUrl(ph.url)}
+                        alt={ph.originalName}
+                        loading="lazy"
+                        style={{
+                          width: '100%',
+                          height: '76px',
+                          objectFit: 'cover',
+                          borderRadius: '6px',
+                          display: 'block',
+                        }}
+                      />
+                    </a>
+                    <small
+                      style={{
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        whiteSpace: 'nowrap',
+                        fontSize: '0.68rem',
+                      }}
+                      title={ph.originalName}
+                    >
+                      {ph.originalName} ({ph.moderationStatus})
+                    </small>
                     {ph.moderationStatus !== MODERATION_STATUS.REJECTED && (
                       <button
                         type="button"
                         className="link-btn"
+                        style={{ fontSize: '0.7rem', alignSelf: 'flex-start' }}
                         onClick={() =>
                           runAction(ph.id, () =>
                             filesApi.moderate(ph.id, MODERATION_STATUS.REJECTED, 'Rejected photo'),
                           )
                         }
                       >
-                        Reject
+                        Reject Photo
                       </button>
                     )}
-                  </span>
+                  </div>
                 ))}
                 {p.brochure && (
                   <span className="chip">

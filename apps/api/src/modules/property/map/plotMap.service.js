@@ -11,6 +11,7 @@ import {
   PLOT_AREA_UNITS,
   PLOT_HOLD_REQUEST_STATUS,
   PLOT_STATUS,
+  PROPERTY_STATUS,
   ROLES,
   UNLOCK_TARGET_TYPES,
   VERIFICATION_STATUS,
@@ -43,6 +44,55 @@ const MAX_PRIVATE_DRAFTS_PER_SELLER = 15;
 const isAdmin = (user) => isAnyAdmin(user);
 const sellerIdOf = (layout) => String(layout.seller?._id ?? layout.seller ?? '');
 const isLayoutSeller = (user, layout) => Boolean(user) && sellerIdOf(layout) === user.id;
+
+const LOCALITY_GAZETTEER = [
+  { label: 'Nagpur, Maharashtra, India', lat: 21.1458, lng: 79.0882, keys: ['nagpur'] },
+  { label: 'Wardha Road, Nagpur, Maharashtra', lat: 21.0845, lng: 79.0642, keys: ['wardha road', 'wardha rd'] },
+  { label: 'MIHAN, Nagpur, Maharashtra', lat: 21.0598, lng: 79.0372, keys: ['mihan'] },
+  { label: 'Jamtha, Wardha Road, Nagpur', lat: 21.0285, lng: 79.0485, keys: ['jamtha'] },
+  { label: 'Manish Nagar, Nagpur, Maharashtra', lat: 21.0892, lng: 79.0681, keys: ['manish nagar'] },
+  { label: 'Besa, Nagpur, Maharashtra', lat: 21.0842, lng: 79.0921, keys: ['besa'] },
+  { label: 'Dharampeth, Nagpur, Maharashtra', lat: 21.1398, lng: 79.0615, keys: ['dharampeth'] },
+  { label: 'Civil Lines, Nagpur, Maharashtra', lat: 21.1538, lng: 79.0725, keys: ['civil lines'] },
+  { label: 'Sitabuldi, Nagpur, Maharashtra', lat: 21.1436, lng: 79.0806, keys: ['sitabuldi'] },
+  { label: 'Sadar, Nagpur, Maharashtra', lat: 21.1618, lng: 79.0764, keys: ['sadar'] },
+  { label: 'Ramdaspeth, Nagpur, Maharashtra', lat: 21.1355, lng: 79.0751, keys: ['ramdaspeth'] },
+  { label: 'Pratap Nagar, Nagpur, Maharashtra', lat: 21.1145, lng: 79.0512, keys: ['pratap nagar'] },
+  { label: 'Bajaj Nagar, Nagpur, Maharashtra', lat: 21.1288, lng: 79.0588, keys: ['bajaj nagar'] },
+  { label: 'Trimurti Nagar, Nagpur, Maharashtra', lat: 21.1162, lng: 79.0385, keys: ['trimurti nagar'] },
+  { label: 'Hingna Road, Nagpur, Maharashtra', lat: 21.1065, lng: 79.0245, keys: ['hingna', 'hingna road'] },
+  { label: 'Koradi Road, Nagpur, Maharashtra', lat: 21.2112, lng: 79.0895, keys: ['koradi', 'koradi road'] },
+  { label: 'Pune, Maharashtra, India', lat: 18.5204, lng: 73.8567, keys: ['pune'] },
+  { label: 'Baner, Pune, Maharashtra', lat: 18.559, lng: 73.7868, keys: ['baner'] },
+  { label: 'Bavdhan, Pune, Maharashtra', lat: 18.5142, lng: 73.7785, keys: ['bavdhan'] },
+  { label: 'Wakad, Pune, Maharashtra', lat: 18.5987, lng: 73.7654, keys: ['wakad'] },
+  { label: 'Mumbai, Maharashtra, India', lat: 19.076, lng: 72.8777, keys: ['mumbai', 'bombay'] },
+  { label: 'Bengaluru, Karnataka, India', lat: 12.9716, lng: 77.5946, keys: ['bengaluru', 'bangalore'] },
+  { label: 'Hyderabad, Telangana, India', lat: 17.385, lng: 78.4867, keys: ['hyderabad'] },
+  { label: 'New Delhi, Delhi, India', lat: 28.6139, lng: 77.209, keys: ['delhi', 'new delhi'] },
+  { label: 'Chennai, Tamil Nadu, India', lat: 13.0827, lng: 80.2707, keys: ['chennai'] },
+  { label: 'Ahmedabad, Gujarat, India', lat: 23.0225, lng: 72.5714, keys: ['ahmedabad'] },
+  { label: 'Indore, Madhya Pradesh, India', lat: 22.7196, lng: 75.8577, keys: ['indore'] },
+  { label: 'Bhopal, Madhya Pradesh, India', lat: 23.2599, lng: 77.4126, keys: ['bhopal'] },
+  { label: 'Jaipur, Rajasthan, India', lat: 26.9124, lng: 75.7873, keys: ['jaipur'] },
+];
+
+async function resolveValidLinkedProperty(sellerId, rawLinkedPropertyId) {
+  if (!rawLinkedPropertyId) return null;
+  const idStr = String(rawLinkedPropertyId).trim();
+  if (!idStr) return null;
+  if (!/^[a-fA-F0-9]{24}$/.test(idStr)) {
+    throw ApiError.badRequest('Invalid linked property ID');
+  }
+  const prop = await Property.findOne({ _id: idStr, owner: sellerId }).select('status').lean();
+  if (!prop) {
+    throw ApiError.badRequest('Linked property not found in your account');
+  }
+  if (prop.status === PROPERTY_STATUS.REJECTED) {
+    throw ApiError.badRequest('Rejected properties cannot be linked to a plot layout');
+  }
+  return prop._id;
+}
 
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -586,9 +636,11 @@ export const plotMapService = {
           coordinates: coords,
         });
 
+    const linkedPropertyId = await resolveValidLinkedProperty(seller.id, input.linkedPropertyId);
+
     const layout = await PlotLayout.create({
       seller: seller.id,
-      linkedProperty: input.linkedPropertyId || null,
+      linkedProperty: linkedPropertyId,
       title: String(input.title).trim(),
       developerName: String(input.developerName || '').trim(),
       description: String(input.description || '').trim(),
@@ -762,7 +814,7 @@ export const plotMapService = {
     layout.amenities = merged.amenities;
 
     if (input.linkedPropertyId !== undefined) {
-      layout.linkedProperty = input.linkedPropertyId || null;
+      layout.linkedProperty = await resolveValidLinkedProperty(seller.id, input.linkedPropertyId);
     }
 
     if (input.consentAccepted !== undefined) {
@@ -2205,6 +2257,79 @@ export const plotMapService = {
     });
 
     return this.getLayoutById(layout.id, seller);
+  },
+
+  async geocodeLocation(rawQuery = '') {
+    const q = String(rawQuery || '').trim();
+    if (q.length < 2 || q.length > 160) {
+      throw ApiError.badRequest('Enter a location or coordinates (2 to 160 characters)');
+    }
+
+    const round6 = (n) => Math.round(Number(n) * 1e6) / 1e6;
+
+    // 1. Direct "lat, lng" or "lat lng" coordinate input
+    const coordMatch = q.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,;\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+    if (coordMatch) {
+      const lat = round6(coordMatch[1]);
+      const lng = round6(coordMatch[2]);
+      if (Number.isFinite(lat) && Number.isFinite(lng) && lat >= -85 && lat <= 85 && lng >= -180 && lng <= 180) {
+        return [{ label: `GPS Pin (${lat}, ${lng})`, lat, lng }];
+      }
+    }
+
+    // 2. Local gazetteer matches (fast & offline-resilient)
+    const lower = q.toLowerCase();
+    const tokens = lower.split(/[\s,]+/).filter((t) => t.length >= 2);
+    const localMatches = LOCALITY_GAZETTEER.filter(
+      (item) =>
+        item.label.toLowerCase().includes(lower) ||
+        item.keys.some((k) => lower.includes(k) || k.includes(lower)) ||
+        (tokens.length > 0 && tokens.every((t) => item.label.toLowerCase().includes(t))),
+    ).map((item) => ({
+      label: item.label,
+      lat: item.lat,
+      lng: item.lng,
+    }));
+
+    // 3. Query OpenStreetMap Nominatim with compliant headers unless running isolated unit tests offline
+    if (env.nodeEnv !== 'test') {
+      try {
+        const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=${encodeURIComponent(q)}`;
+        const res = await fetch(url, {
+          headers: {
+            Accept: 'application/json',
+            'Accept-Language': 'en',
+            'User-Agent': 'UniiHub-PropertyPlatform/1.0 (https://uniihub.local)',
+          },
+          signal: AbortSignal.timeout(4500),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const remote = data
+              .map((row) => ({
+                label: String(row.display_name || q).slice(0, 140),
+                lat: round6(row.lat),
+                lng: round6(row.lon),
+              }))
+              .filter(
+                (r) =>
+                  Number.isFinite(r.lat) &&
+                  Number.isFinite(r.lng) &&
+                  r.lat >= -85 &&
+                  r.lat <= 85 &&
+                  r.lng >= -180 &&
+                  r.lng <= 180,
+              );
+            if (remote.length > 0) return remote.slice(0, 5);
+          }
+        }
+      } catch {
+        // Fall back cleanly to local gazetteer if external network is unavailable or throttled
+      }
+    }
+
+    return localMatches.slice(0, 5);
   },
 };
 

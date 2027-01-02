@@ -666,6 +666,19 @@ export const propertyService = {
     } else {
       await property.save();
     }
+
+    if (isAdmin(user) && property.status === PROPERTY_STATUS.LIVE) {
+      const pendingMediaIds = [
+        ...(property.photos || []).filter((f) => f && f.moderationStatus !== MODERATION_STATUS.REJECTED).map((f) => f._id ?? f),
+        ...(property.brochure && property.brochure.moderationStatus !== MODERATION_STATUS.REJECTED
+          ? [property.brochure._id ?? property.brochure]
+          : []),
+      ];
+      if (pendingMediaIds.length > 0) {
+        await filesService.setModerationStatus(pendingMediaIds, user, MODERATION_STATUS.APPROVED);
+      }
+    }
+
     const refreshed = await populatePropertyQuery(Property.findById(property._id));
     return serializeProperty(refreshed, user);
   },
@@ -1247,8 +1260,12 @@ export const propertyService = {
 
         if (body.approveMedia !== false) {
           const mediaIds = [
-            ...(property.photos || []).map((f) => f._id ?? f),
-            ...(property.brochure ? [property.brochure._id ?? property.brochure] : []),
+            ...(property.photos || [])
+              .filter((f) => f && f.moderationStatus !== MODERATION_STATUS.REJECTED)
+              .map((f) => f._id ?? f),
+            ...(property.brochure && property.brochure.moderationStatus !== MODERATION_STATUS.REJECTED
+              ? [property.brochure._id ?? property.brochure]
+              : []),
           ];
           await filesService.setModerationStatus(mediaIds, admin, MODERATION_STATUS.APPROVED);
         }

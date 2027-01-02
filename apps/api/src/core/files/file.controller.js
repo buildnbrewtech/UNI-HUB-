@@ -20,6 +20,7 @@ export const filesController = {
 
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader(
       'Cache-Control',
       isPublicApproved ? 'public, max-age=300' : 'private, no-store, max-age=0',

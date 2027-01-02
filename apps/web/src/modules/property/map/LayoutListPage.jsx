@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { resolveApiUrl } from '../../../lib/apiClient.js';
 import Button from '../../../components/Button.jsx';
 import EmptyState from '../../../components/EmptyState.jsx';
 import ErrorMessage from '../../../components/ErrorMessage.jsx';
@@ -171,7 +172,7 @@ export default function LayoutListPage() {
       {layouts && layouts.length > 0 && (
         <div className="grid grid-3">
           {layouts.map((l) => {
-            const cover = l.photos?.[0]?.url || l.coverImage || null;
+            const cover = resolveApiUrl(l.photos?.[0]?.url) || l.coverImage || null;
             const totalPlots = l.counts?.total || l.estimatedPlots || 0;
             const availPlots = l.counts?.available ?? 0;
             const priceText = l.priceRange

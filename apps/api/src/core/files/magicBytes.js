@@ -7,11 +7,14 @@ const MB = 1024 * 1024;
 export const MAX_UPLOAD_BYTES = 10 * MB;
 
 const FORMAT_RULES = {
-  'image/jpeg': { extensions: ['.jpg', '.jpeg'] },
+  'image/jpeg': { extensions: ['.jpg', '.jpeg', '.jfif'] },
   'image/png': { extensions: ['.png'] },
   'image/webp': { extensions: ['.webp'] },
   'application/pdf': { extensions: ['.pdf'] },
 };
+
+const ALL_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALL_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.jfif', '.png', '.webp']);
 
 export const CATEGORY_POLICY = Object.freeze({
   [FILE_CATEGORIES.PHOTO]: {
@@ -22,7 +25,7 @@ export const CATEGORY_POLICY = Object.freeze({
   [FILE_CATEGORIES.BROCHURE]: {
     visibility: 'moderated_public',
     maxBytes: 10 * MB,
-    allowedMimes: ['application/pdf'],
+    allowedMimes: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
   },
   [FILE_CATEGORIES.IDENTITY_DOC]: {
     visibility: 'private',
@@ -100,20 +103,30 @@ export function validateUploadedFile(file, category) {
     );
   }
 
-  const ext = path.extname(String(file.originalname || '')).toLowerCase();
+  const rawExt = path.extname(String(file.originalname || '')).toLowerCase();
   const allowedExts = FORMAT_RULES[detectedMime]?.extensions || [];
-  if (!ext || !allowedExts.includes(ext)) {
+  const isValidImageCrossFormat =
+    ALL_IMAGE_MIMES.has(detectedMime) && ALL_IMAGE_EXTENSIONS.has(rawExt);
+  if (!rawExt || (!allowedExts.includes(rawExt) && !isValidImageCrossFormat)) {
     throw ApiError.badRequest(
-      `File extension (${ext || 'none'}) does not match actual file content (${detectedMime})`,
+      `File extension (${rawExt || 'none'}) does not match actual file content (${detectedMime})`,
     );
   }
 
   const declared = String(file.mimetype || '').toLowerCase();
-  if (declared && declared !== 'application/octet-stream' && declared !== detectedMime) {
+  const isValidDeclaredImageMime =
+    ALL_IMAGE_MIMES.has(detectedMime) && declared.startsWith('image/');
+  if (
+    declared &&
+    declared !== 'application/octet-stream' &&
+    declared !== detectedMime &&
+    !isValidDeclaredImageMime
+  ) {
     throw ApiError.badRequest(
       `Declared MIME type (${declared}) does not match actual file content (${detectedMime})`,
     );
   }
 
+  const ext = allowedExts.includes(rawExt) ? rawExt : allowedExts[0] || rawExt;
   return { detectedMime, ext, policy };
 }

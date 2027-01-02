@@ -8,6 +8,7 @@ export const plotMapRouter = Router();
 
 // Public & shareable layout views (contact/coordinate protection enforced in service)
 plotMapRouter.get('/', optionalAuth, plotMapController.listPublic);
+plotMapRouter.get('/geocode', optionalAuth, plotMapController.geocode);
 plotMapRouter.get('/share/:slug', optionalAuth, plotMapController.getByShareSlug);
 plotMapRouter.get('/client-preview/:token', optionalAuth, plotMapController.getByClientPreviewToken);
 

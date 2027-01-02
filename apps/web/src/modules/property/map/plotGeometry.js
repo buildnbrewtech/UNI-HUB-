@@ -9,15 +9,17 @@ const SQ_M_TO_SQ_YD = 1.19599;
 const SQ_FT_PER_ACRE = 43560;
 
 export function isValidLatLng(lat, lng) {
-  if (lat === '' || lat === null || lat === undefined) return false;
-  if (lng === '' || lng === null || lng === undefined) return false;
+  if (lat === '' || lat === null || lat === undefined || typeof lat === 'boolean') return false;
+  if (lng === '' || lng === null || lng === undefined || typeof lng === 'boolean') return false;
+  if (typeof lat === 'string' && lat.trim() === '') return false;
+  if (typeof lng === 'string' && lng.trim() === '') return false;
   const nLat = Number(lat);
   const nLng = Number(lng);
   return (
     Number.isFinite(nLat) &&
     Number.isFinite(nLng) &&
-    nLat >= -90 &&
-    nLat <= 90 &&
+    nLat >= -85 &&
+    nLat <= 85 &&
     nLng >= -180 &&
     nLng <= 180
   );

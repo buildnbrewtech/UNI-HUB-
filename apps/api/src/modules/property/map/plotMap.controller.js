@@ -2,6 +2,11 @@ import { asyncHandler } from '../../../utils/asyncHandler.js';
 import { plotMapService } from './plotMap.service.js';
 
 export const plotMapController = {
+  geocode: asyncHandler(async (req, res) => {
+    const results = await plotMapService.geocodeLocation(req.query.q);
+    res.json({ success: true, data: { results } });
+  }),
+
   listPublic: asyncHandler(async (req, res) => {
     const layouts = await plotMapService.listPublic(req.query);
     res.json({ success: true, data: { layouts } });

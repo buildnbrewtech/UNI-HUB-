@@ -450,7 +450,7 @@ async function copyImageToStaging(uploaderId, imgFilename, index) {
         originalName: `sample-${index}-${imgFilename}`,
         mimeType: 'image/jpeg',
         sizeBytes: buf.length,
-        provider: 'local_staging',
+        provider: 'cloudinary_staging',
         storageKey: key,
         moderationStatus: MODERATION_STATUS.APPROVED,
       },

@@ -13,9 +13,11 @@ import {
   PLOT_AREA_UNITS,
   PLOT_HOLD_REQUEST_STATUS,
   PLOT_STATUS,
+  PROPERTY_STATUS,
   convertPlotAreaToSqFt,
   validateLayoutRequest,
 } from '@uniihub/shared';
+import { openPrivateFileUrl, resolveApiUrl } from '../../../lib/apiClient.js';
 import { filesApi } from '../../../lib/coreApi.js';
 import { propertyApi } from '../api.js';
 import Button from '../../../components/Button.jsx';
@@ -152,8 +154,16 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
       Promise.all([plotMapApi.listMine(), propertyApi.listMine().catch(() => [])])
         .then(([res, props]) => {
           const list = res.layouts || [];
+          const linkableProps = (props || []).filter(
+            (p) => p && String(p.status || '').toLowerCase() !== PROPERTY_STATUS.REJECTED,
+          );
           setLayouts(list);
-          setMyProps(props || []);
+          setMyProps(linkableProps);
+          setCreateForm((f) =>
+            f.linkedPropertyId && !linkableProps.some((p) => p.id === f.linkedPropertyId)
+              ? { ...f, linkedPropertyId: '' }
+              : f,
+          );
           const nextId =
             preferId ||
             (list.some((x) => x.id === activeLayoutId) ? activeLayoutId : list[0]?.id || '');
@@ -339,6 +349,8 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const rawLat = String(createForm.lat ?? '').trim();
+    const rawLng = String(createForm.lng ?? '').trim();
     const payload = {
       ...(createForm.linkedPropertyId && { linkedPropertyId: createForm.linkedPropertyId }),
       title: createForm.title.trim(),
@@ -348,8 +360,8 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
       locality: createForm.locality.trim(),
       exactAddress: createForm.exactAddress.trim(),
       coordinates: {
-        lat: Number(createForm.lat),
-        lng: Number(createForm.lng),
+        lat: rawLat === '' ? NaN : Number(rawLat),
+        lng: rawLng === '' ? NaN : Number(rawLng),
       },
       totalAreaSqFt: createForm.totalAreaSqFt ? Number(createForm.totalAreaSqFt) : undefined,
       estimatedPlots: Number(createForm.estimatedPlots || 20),
@@ -389,6 +401,13 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
       .map((s) => s.trim())
       .filter(Boolean);
 
+    const rawEditLat = String(editForm.lat ?? '').trim();
+    const rawEditLng = String(editForm.lng ?? '').trim();
+    if (!isValidLatLng(rawEditLat, rawEditLng)) {
+      setError('Enter a valid Latitude (-85 to 85) and Longitude (-180 to 180).');
+      return;
+    }
+
     setBusy(true);
     setError(null);
     setInfo('');
@@ -400,7 +419,7 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
         city: editForm.city.trim(),
         locality: editForm.locality.trim(),
         exactAddress: editForm.exactAddress.trim(),
-        coordinates: { lat: Number(editForm.lat), lng: Number(editForm.lng) },
+        coordinates: { lat: Number(rawEditLat), lng: Number(rawEditLng) },
         totalAreaSqFt: editForm.totalAreaSqFt ? Number(editForm.totalAreaSqFt) : null,
         estimatedPlots: Number(editForm.estimatedPlots || 20),
         amenities,
@@ -646,6 +665,15 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
     }
   };
 
+  const openPrivateDoc = async (fileId) => {
+    try {
+      const link = await filesApi.getPrivateLink(fileId);
+      await openPrivateFileUrl(link.url);
+    } catch (err) {
+      setError(err);
+    }
+  };
+
   const handleSubmitForVerification = async () => {
     if (!activeLayout) return;
     const amenities = editForm.amenitiesText
@@ -872,6 +900,10 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
               onChange={(e) => {
                 const propId = e.target.value;
                 const picked = myProps.find((p) => p.id === propId);
+                const hasPickedCoords = isValidLatLng(
+                  picked?.coordinates?.lat,
+                  picked?.coordinates?.lng,
+                );
                 setCreateForm((f) => ({
                   ...f,
                   linkedPropertyId: propId,
@@ -881,6 +913,12 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                         city: picked.city || f.city,
                         locality: picked.locality || '',
                         exactAddress: picked.exactAddress || '',
+                      }
+                    : {}),
+                  ...(hasPickedCoords
+                    ? {
+                        lat: String(picked.coordinates.lat),
+                        lng: String(picked.coordinates.lng),
                       }
                     : {}),
                 }));
@@ -965,11 +1003,7 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
               between Satellite View and Street Map anytime.
             </small>
             <SatellitePlotMap
-              center={
-                isValidLatLng(createForm.lat, createForm.lng)
-                  ? { lat: Number(createForm.lat), lng: Number(createForm.lng) }
-                  : { lat: 21.1458, lng: 79.0882 }
-              }
+              center={{ lat: createForm.lat, lng: createForm.lng }}
               drawMode="pick_center"
               showSearch
               showFloatingPlotCard={false}
@@ -982,19 +1016,31 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
               <FormField
                 label="Latitude"
                 name="lat"
-                type="number"
-                step="0.000001"
+                type="text"
+                inputMode="decimal"
+                placeholder="21.1458"
                 value={createForm.lat}
-                onChange={(e) => setCreateForm({ ...createForm, lat: e.target.value })}
+                onChange={(e) => setCreateForm((f) => ({ ...f, lat: e.target.value }))}
                 error={createErrors.coordinates}
               />
               <FormField
                 label="Longitude"
                 name="lng"
-                type="number"
-                step="0.000001"
+                type="text"
+                inputMode="decimal"
+                placeholder="79.0882"
                 value={createForm.lng}
-                onChange={(e) => setCreateForm({ ...createForm, lng: e.target.value })}
+                onChange={(e) => setCreateForm((f) => ({ ...f, lng: e.target.value }))}
+                error={
+                  !createErrors.coordinates &&
+                  String(createForm.lng ?? '').trim() !== '' &&
+                  !isValidLatLng(
+                    isValidLatLng(createForm.lat, 0) ? createForm.lat : 0,
+                    createForm.lng,
+                  )
+                    ? 'Longitude must be between -180 and 180'
+                    : undefined
+                }
               />
             </div>
           </div>
@@ -1316,7 +1362,11 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
               )}
 
               <SatellitePlotMap
-                center={activeLayout.coordinates}
+                center={
+                  isValidLatLng(editForm.lat, editForm.lng)
+                    ? { lat: Number(editForm.lat), lng: Number(editForm.lng) }
+                    : activeLayout.coordinates
+                }
                 plots={activeLayout.plots || []}
                 projectBoundary={activeLayout.projectBoundary}
                 commonAreas={activeLayout.commonAreas || []}
@@ -1328,6 +1378,12 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                 onAddDraftVertex={addVertex}
                 onUpdateDraftVertices={setDraftVertices}
                 onCloseDraftPolygon={handleAutoFillFromPolygon}
+                onPickCenter={
+                  canDirectEdit
+                    ? ({ lat, lng }) =>
+                        setEditForm((f) => ({ ...f, lat: String(lat), lng: String(lng) }))
+                    : undefined
+                }
                 snapEnabled={snapEnabled}
                 editingPlotId={editingPlotId}
                 projectBadge={activeLayout.title}
@@ -1813,6 +1869,26 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                   value={editForm.estimatedPlots}
                   onChange={(e) => setEditForm({ ...editForm, estimatedPlots: e.target.value })}
                 />
+                <FormField
+                  label="Latitude"
+                  name="editLat"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="21.1458"
+                  disabled={!canDirectEdit}
+                  value={editForm.lat}
+                  onChange={(e) => setEditForm((f) => ({ ...f, lat: e.target.value }))}
+                />
+                <FormField
+                  label="Longitude"
+                  name="editLng"
+                  type="text"
+                  inputMode="decimal"
+                  placeholder="79.0882"
+                  disabled={!canDirectEdit}
+                  value={editForm.lng}
+                  onChange={(e) => setEditForm((f) => ({ ...f, lng: e.target.value }))}
+                />
               </div>
 
               <FormField
@@ -1849,14 +1925,61 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                       <input
                         type="file"
                         multiple
-                        accept=".jpg,.jpeg,.png,.webp"
+                        accept=".jpg,.jpeg,.jfif,.png,.webp"
                         disabled={uploading === FILE_CATEGORIES.PHOTO}
                         onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.PHOTO)}
                       />
                       {uploadedPhotos.length > 0 && (
-                        <small className="badge badge-approved">
-                          {uploadedPhotos.length} photo(s) attached
-                        </small>
+                        <div className="row-actions" style={{ flexWrap: 'wrap', marginTop: '0.45rem' }}>
+                          {uploadedPhotos.map((ph) => (
+                            <div
+                              key={ph.id}
+                              className="card-subtle stack-tight"
+                              style={{ padding: '0.35rem', width: '112px' }}
+                            >
+                              {ph.url && (
+                                <a
+                                  href={resolveApiUrl(ph.url)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                >
+                                  <img
+                                    src={resolveApiUrl(ph.url)}
+                                    alt={ph.originalName}
+                                    style={{
+                                      width: '100%',
+                                      height: '68px',
+                                      objectFit: 'cover',
+                                      borderRadius: '6px',
+                                    }}
+                                  />
+                                </a>
+                              )}
+                              <div className="row-between" style={{ gap: '0.25rem' }}>
+                                <small
+                                  style={{
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                    fontSize: '0.68rem',
+                                  }}
+                                >
+                                  {ph.originalName}
+                                </small>
+                                <button
+                                  type="button"
+                                  className="link-btn"
+                                  aria-label={`Remove ${ph.originalName}`}
+                                  onClick={() =>
+                                    setUploadedPhotos((prev) => prev.filter((x) => x.id !== ph.id))
+                                  }
+                                >
+                                  ✕
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       )}
                     </div>
 
@@ -1864,14 +1987,33 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                       <label>Site Plan / Brochure (PDF or Image)</label>
                       <input
                         type="file"
-                        accept=".pdf,.jpg,.jpeg,.png,.webp"
+                        accept=".pdf,.jpg,.jpeg,.jfif,.png,.webp"
                         disabled={uploading === FILE_CATEGORIES.BROCHURE}
                         onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.BROCHURE)}
                       />
                       {uploadedBrochure && (
-                        <small className="badge badge-approved">
-                          {uploadedBrochure.originalName}
-                        </small>
+                        <div className="chip-group" style={{ marginTop: '0.35rem' }}>
+                          <span className="chip">
+                            {uploadedBrochure.url ? (
+                              <a
+                                href={resolveApiUrl(uploadedBrochure.url)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                              >
+                                {uploadedBrochure.originalName} ↗
+                              </a>
+                            ) : (
+                              uploadedBrochure.originalName
+                            )}{' '}
+                            <button
+                              type="button"
+                              className="link-btn"
+                              onClick={() => setUploadedBrochure(null)}
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -2009,14 +2151,35 @@ export default function SellerLayoutSection({ isPremium, layoutUsedAt, onRefresh
                   <input
                     type="file"
                     multiple
-                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                    accept=".pdf,.jpg,.jpeg,.jfif,.png,.webp"
                     disabled={uploading === FILE_CATEGORIES.OWNERSHIP_DOC}
                     onChange={(e) => handleFileUpload(e, FILE_CATEGORIES.OWNERSHIP_DOC)}
                   />
                   {uploadedOwnershipDocs.length > 0 ? (
-                    <small className="badge badge-approved">
-                      {uploadedOwnershipDocs.length} private verification doc(s) ready
-                    </small>
+                    <div className="chip-group" style={{ marginTop: '0.35rem', flexWrap: 'wrap' }}>
+                      {uploadedOwnershipDocs.map((doc) => (
+                        <span key={doc.id} className="chip">
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() => openPrivateDoc(doc.id)}
+                          >
+                            {doc.originalName} ↗
+                          </button>{' '}
+                          <button
+                            type="button"
+                            className="link-btn"
+                            onClick={() =>
+                              setUploadedOwnershipDocs((prev) =>
+                                prev.filter((x) => x.id !== doc.id),
+                              )
+                            }
+                          >
+                            ✕
+                          </button>
+                        </span>
+                      ))}
+                    </div>
                   ) : (
                     <small className="field-hint">
                       Stored in encrypted private admin-only storage; never shown publicly.

@@ -862,4 +862,90 @@ describe('Phase 5 — Plot Map (Layouts, GeoJSON Plots, SVG Preview, Satellite U
       'Bavdhan Ridge Verified Phase 1 (Revised)',
     );
   });
+
+  it('blocks linking rejected properties, validates empty/invalid longitude, and resolves map geocode queries', async () => {
+    // 1. Create a property as freeSellerClient, submit, and have admin reject it
+    const propCreate = await freeSellerClient.request('POST', '/properties', {
+      body: {
+        title: 'Rejected Plot Listing Wardha Road',
+        description: 'Residential plot listing that will be rejected by admin moderation.',
+        type: 'plot',
+        listingType: 'sale',
+        price: 3200000,
+        area: 1500,
+        city: 'Nagpur',
+        locality: 'Wardha Road',
+        exactAddress: 'Plot 77, Wardha Road, Nagpur',
+        asDraft: true,
+      },
+    });
+    assert.equal(propCreate.status, 201, JSON.stringify(propCreate.json));
+    const rejectedPropId = propCreate.json.data.id;
+
+    const { Property } = await import('../src/modules/property/property.model.js');
+    await Property.findByIdAndUpdate(rejectedPropId, {
+      status: 'rejected',
+      rejectionReason: 'Incomplete ownership document scan',
+    });
+
+    // Attempting to link a rejected property when creating a plot layout must be rejected (400)
+    const linkRejectedRes = await freeSellerClient.request('POST', '/layouts', {
+      body: {
+        asDraft: true,
+        linkedPropertyId: rejectedPropId,
+        title: 'Draft Linking Rejected Property',
+        city: 'Nagpur',
+        locality: 'Wardha Road',
+        coordinates: { lat: 21.0845, lng: 79.0642 },
+        estimatedPlots: 10,
+      },
+    });
+    assert.equal(linkRejectedRes.status, 400);
+    assert.match(linkRejectedRes.json.message, /rejected properties cannot be linked/i);
+
+    // 2. Empty or out-of-range longitude must fail validation cleanly (never coerce "" to 0)
+    const emptyLngRes = await freeSellerClient.request('POST', '/layouts', {
+      body: {
+        asDraft: true,
+        title: 'Empty Longitude Layout',
+        city: 'Nagpur',
+        locality: 'Wardha Road',
+        coordinates: { lat: 21.0845, lng: '' },
+        estimatedPlots: 10,
+      },
+    });
+    assert.equal(emptyLngRes.status, 400);
+    assert.ok(emptyLngRes.json.details?.coordinates);
+
+    const outOfRangeLngRes = await freeSellerClient.request('POST', '/layouts', {
+      body: {
+        asDraft: true,
+        title: 'Out of Range Longitude Layout',
+        city: 'Nagpur',
+        locality: 'Wardha Road',
+        coordinates: { lat: 21.0845, lng: 245.5 },
+        estimatedPlots: 10,
+      },
+    });
+    assert.equal(outOfRangeLngRes.status, 400);
+    assert.ok(outOfRangeLngRes.json.details?.coordinates);
+
+    // 3. Map geocode search endpoint resolves locality names and direct "lat, lng" coordinate pairs
+    const geoLocality = await freeSellerClient.request(
+      'GET',
+      '/layouts/geocode?q=Wardha%20Road%2C%20Nagpur',
+    );
+    assert.equal(geoLocality.status, 200);
+    assert.ok(geoLocality.json.data.results.length >= 1);
+    assert.equal(typeof geoLocality.json.data.results[0].lat, 'number');
+    assert.equal(typeof geoLocality.json.data.results[0].lng, 'number');
+
+    const geoCoords = await freeSellerClient.request(
+      'GET',
+      '/layouts/geocode?q=21.0845,%2079.0642',
+    );
+    assert.equal(geoCoords.status, 200);
+    assert.equal(geoCoords.json.data.results[0].lat, 21.0845);
+    assert.equal(geoCoords.json.data.results[0].lng, 79.0642);
+  });
 });

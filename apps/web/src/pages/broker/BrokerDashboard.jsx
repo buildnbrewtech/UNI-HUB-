@@ -10,6 +10,7 @@ import {
   VERIFICATION_STATUS,
 } from '@uniihub/shared';
 import { useAuth } from '../../app/AuthContext.jsx';
+import { resolveApiUrl } from '../../lib/apiClient.js';
 import { leadsApi, notificationsApi } from '../../lib/coreApi.js';
 import Button from '../../components/Button.jsx';
 import CrmWorkspacePanel from '../../components/CrmWorkspacePanel.jsx';
@@ -655,25 +656,56 @@ export default function BrokerDashboard({ roleTitle = 'Broker', basePath = '/das
                       <tr key={p.id}>
                         <td data-label="#">{idx + 1}</td>
                         <td data-label="Property">
-                          <Link to={`/properties/${p.id}`}>
-                            <strong>{p.title}</strong>
-                          </Link>
-                          <div className="row-actions" style={{ marginTop: '0.2rem' }}>
-                            {p.isSponsored && (
-                              <span className="badge badge-sponsored">Sponsored</span>
+                          <div className="row-actions" style={{ alignItems: 'center', gap: '0.65rem' }}>
+                            {p.photos?.[0]?.url && (
+                              <Link to={`/properties/${p.id}`} style={{ flexShrink: 0 }}>
+                                <img
+                                  src={resolveApiUrl(p.photos[0].url)}
+                                  alt={p.title}
+                                  loading="lazy"
+                                  style={{
+                                    width: '56px',
+                                    height: '42px',
+                                    objectFit: 'cover',
+                                    borderRadius: '6px',
+                                    border: '1px solid var(--border)',
+                                    display: 'block',
+                                  }}
+                                />
+                              </Link>
                             )}
-                            {p.isReapproval && (
-                              <span className="badge badge-pending">Re-approval</span>
-                            )}
-                            {p.isHiddenByConsent && (
-                              <span className="badge badge-draft">Consent Withdrawn</span>
-                            )}
+                            <div>
+                              <Link to={`/properties/${p.id}`}>
+                                <strong>{p.title}</strong>
+                              </Link>
+                              <div className="row-actions" style={{ marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                                {p.photos?.length > 0 && (
+                                  <span className="badge badge-draft">
+                                    {p.photos.length} Photo{p.photos.length > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                                {p.ownershipDocs?.length > 0 && (
+                                  <span className="badge badge-draft">
+                                    {p.ownershipDocs.length} Doc{p.ownershipDocs.length > 1 ? 's' : ''}
+                                  </span>
+                                )}
+                                {p.isSponsored && (
+                                  <span className="badge badge-sponsored">Sponsored</span>
+                                )}
+                                {p.isReapproval && (
+                                  <span className="badge badge-pending">Re-approval</span>
+                                )}
+                                {p.isHiddenByConsent && (
+                                  <span className="badge badge-draft">Consent Withdrawn</span>
+                                )}
+                              </div>
+                              {p.rejectionReason && (
+                                <small style={{ color: 'var(--danger)', display: 'block' }}>
+                                  Admin note: {p.rejectionReason}
+                                </small>
+                              )}
+                            </div>
                           </div>
-                          {p.rejectionReason && (
-                            <small style={{ color: 'var(--danger)', display: 'block' }}>
-                              Admin note: {p.rejectionReason}
-                            </small>
-                          )}
                         </td>
                         <td data-label="Type" style={{ textTransform: 'capitalize' }}>
                           {p.type} · {p.listingType}

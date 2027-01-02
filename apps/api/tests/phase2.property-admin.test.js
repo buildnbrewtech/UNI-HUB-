@@ -842,4 +842,46 @@ describe('Phase 2 — Property, Files, Privacy Protection, User Features & Admin
       await new Promise((resolve) => s3Server.close(resolve));
     }
   });
+
+  it('serves local_staging and cross-format image uploads with cross-origin resource policy headers', async () => {
+    const { FileAsset } = await import('../src/core/files/file.model.js');
+
+    // 1. WhatsApp/Windows cross-format image upload (WEBP magic bytes saved with .jpeg extension)
+    const validWebp = Buffer.concat([
+      Buffer.from('RIFF', 'ascii'),
+      Buffer.from([0x24, 0x00, 0x00, 0x00]),
+      Buffer.from('WEBP', 'ascii'),
+      Buffer.alloc(32, 0x22),
+    ]);
+    const crossImgRes = await sellerClient.uploadFile({
+      buffer: validWebp,
+      filename: 'whatsapp-property.jpeg',
+      mimeType: 'image/jpeg',
+      category: FILE_CATEGORIES.PHOTO,
+    });
+    assert.equal(crossImgRes.status, 201, JSON.stringify(crossImgRes.json));
+    assert.equal(crossImgRes.json.data.mimeType, 'image/webp');
+
+    // 2. Image brochure upload (JPG/PNG/WEBP site plan or floor plan)
+    const imgBrochureRes = await sellerClient.uploadFile({
+      buffer: VALID_PNG,
+      filename: 'floorplan-image.png',
+      mimeType: 'image/png',
+      category: FILE_CATEGORIES.BROCHURE,
+    });
+    assert.equal(imgBrochureRes.status, 201, JSON.stringify(imgBrochureRes.json));
+
+    // 3. Approve media and verify legacy `local_staging` provider + Cross-Origin-Resource-Policy header
+    const mediaId = crossImgRes.json.data.id;
+    await FileAsset.findByIdAndUpdate(mediaId, {
+      $set: { provider: 'local_staging', moderationStatus: 'approved' },
+    });
+
+    const anonClient = new TestClient(baseUrl);
+    const served = await anonClient.request('GET', `/files/media/${mediaId}`, { raw: true });
+    assert.equal(served.status, 200);
+    assert.equal(served.headers.get('cross-origin-resource-policy'), 'cross-origin');
+    assert.equal(served.headers.get('content-type'), 'image/webp');
+    assert.deepEqual(served.buffer, validWebp);
+  });
 });

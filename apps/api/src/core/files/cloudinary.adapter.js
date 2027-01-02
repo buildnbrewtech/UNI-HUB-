@@ -68,12 +68,20 @@ export const cloudinaryAdapter = {
   },
 
   async readBuffer(fileDoc) {
-    if (fileDoc.provider === 'cloudinary_staging') {
+    if (fileDoc.provider === 'cloudinary_staging' || fileDoc.provider === 'local_staging') {
       if (env.isProduction) {
         throw new ApiError(500, 'Local disk media staging is disabled in production');
       }
       const fullPath = path.join(env.cloudinaryStagingDir, path.basename(fileDoc.storageKey));
-      return fs.readFile(fullPath);
+      try {
+        return await fs.readFile(fullPath);
+      } catch {
+        throw ApiError.notFound('Media file not found in local staging storage');
+      }
+    }
+
+    if (!env.cloudinary.enabled) {
+      throw ApiError.notFound('Media asset could not be retrieved (Cloudinary is not configured)');
     }
 
     // Stream from Cloudinary authenticated download endpoint using signed timestamp
@@ -138,10 +146,10 @@ export const cloudinaryAdapter = {
 
   async deleteAsset(fileDoc, { fetchImpl = fetch } = {}) {
     if (!fileDoc) return { deleted: false };
-    if (fileDoc.provider === 'cloudinary_staging') {
+    if (fileDoc.provider === 'cloudinary_staging' || fileDoc.provider === 'local_staging') {
       const fullPath = path.join(env.cloudinaryStagingDir, path.basename(fileDoc.storageKey));
       await fs.unlink(fullPath).catch(() => {});
-      return { deleted: true, provider: 'cloudinary_staging' };
+      return { deleted: true, provider: fileDoc.provider };
     }
     if (!env.cloudinary.enabled) {
       return { deleted: false, reason: 'cloudinary_not_configured' };

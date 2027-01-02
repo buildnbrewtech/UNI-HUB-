@@ -1,6 +1,7 @@
 import { api } from '../../../lib/apiClient.js';
 
 export const plotMapApi = {
+  geocode: (q) => api.get('/layouts/geocode', { q }),
   listPublic: (filters) => api.get('/layouts', filters),
   listMine: () => api.get('/layouts/mine'),
   requestLayout: (data) => api.post('/layouts', data),
